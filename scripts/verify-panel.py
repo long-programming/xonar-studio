@@ -491,8 +491,7 @@ def virtual_gain_test():
         # ACP can also publish an empty active Route during the switch.
         graph[1]["info"]["params"]["Route"] = []
         notify()
-        time.sleep(0.6)
-        window.expect("Waiting for KDE and the mixer to agree on the output.")
+        window.expect("Waiting for KDE and the mixer to agree on the output.", "Output route Unavailable")
         graph[1]["info"]["params"]["Route"] = [route]
         # Start playback precisely after the GUI saw idle and the writer
         # locked the gain, before its final PCM check.
@@ -502,10 +501,16 @@ def virtual_gain_test():
         window.expect("Higher gain will apply when playback closes.")
         assert not marker.exists() and pcm.read_text().startswith("rate:")
         check(1, 1)
+        # The hardware can already show Speaker while KDE still shows the
+        # previous jack. Observe that intermediate state before completing the switch.
+        output(0, 1)
+        window.expect("Active output · Speaker", "Output route analog-output;output-headphones-1",
+                      "Waiting for KDE and the mixer to agree on the output.")
         output(0)
-        window.expect("Active output · Speaker")
+        window.expect("Active output · Speaker", "Output route analog-output;output-speaker")
         pcm.write_text("closed\n")
         notify()
+        window.expect("Playback PCM Closed", "Active output · Speaker", "Output route analog-output;output-speaker")
         check(0, 1)
         pcm.write_text("rate: 48000\n")
         output(1)
@@ -518,9 +523,10 @@ def virtual_gain_test():
         window.expect("Gain changed externally. Recall skipped.")
         pcm.write_text("closed\n")
         notify()
+        window.expect("Playback PCM Closed", "Gain changed externally. Recall skipped.")
         check(1, 0)
         output(0)
-        window.expect("Active output · Speaker")
+        window.expect("Active output · Speaker", "Output route analog-output;output-speaker")
         pcm.write_text("rate: 48000\n")
         output(1)
         window.expect("Higher gain will apply when playback closes.")
