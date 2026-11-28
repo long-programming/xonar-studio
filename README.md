@@ -4,11 +4,26 @@ Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence S
 
 [0.2.0 release, package quick start and profile format](docs/first-release.md)
 
+![Xonar Studio 0.2.0 during rear-headphone playback on an Essence STX. The live panel shows the KDE route and volume, ALSA master level, DAC filter and driver delays.](docs/images/0.2.0/live-status.png)
+
 ## Open the status panel
 
-On a Plasma 6 desktop with Kirigami, Qt Quick Controls and `pw-dump` available, run `xonar-studio` for live status or `xonar-studio --mock` for the offline panel. Choose **Hardware settings…** to edit a live DAC or capture setting. **Reset…** offers the documented driver default and the value when the editor opened. **Apply** submits your choice. Open **Headphone gain…** in the same dialog to save a band for KDE’s **Headphones 1** (rear jack) or **Headphones 2** (front-panel jack). The panel can recall the saved band while hidden in the tray.
+On a Plasma 6 desktop with Kirigami, Qt Quick Controls and `pw-dump` available, run `xonar-studio` for live status or `xonar-studio --mock` for the offline panel. Choose **Hardware settings…** to edit a live DAC or capture setting. **Reset…** offers the documented driver default and the value when the editor opened. **Apply** submits your choice.
+
+![Hardware settings with DAC filter selected and Sharp Roll-off shown as the current value and Linux driver default.](docs/images/0.2.0/hardware-settings.png)
+
+Open **Headphone gain…** in the same dialog to save a band for KDE’s **Headphones 1** (rear jack) or **Headphones 2** (front-panel jack). The panel can recall the saved band while hidden in the tray.
+
+![Headphone gain dialog with separate band selectors and Save buttons for the rear and front-panel jacks.](docs/images/0.2.0/headphone-gain.png)
 
 In the offline panel, select **Mock controls…** for the **Output**, **DAC** and **Monitoring** tabs. Choose **Profiles and limits…** on the Output tab to save or import headphones, set the three route limits and apply a guarded change. Each input monitor has its own switch and level. Use **Hide panel** in the tray menu to keep observing in the background. Click the tray item to bring the window back. The executable delivered for chupacabra includes its QML resources and status reader.
+
+<details>
+<summary>See the offline mock controls</summary>
+
+![Output tab in the offline simulator with speaker and headphone routes, a route level limit, master mute, and the Profiles and limits button.](docs/images/0.2.0/offline-controls.png)
+
+</details>
 
 To build from this checkout, use the Qt 6 base and declarative development packages (including moc and rcc), KDE Frameworks 6 StatusNotifierItem development files (`libkf6statusnotifieritem-dev` on Kubuntu), libasound2-dev, pkg-config, Rust and a C++17 compiler.
 
@@ -19,7 +34,7 @@ cargo build --release --locked -p xonar-panel --features desktop
 
 To produce the Kubuntu package, install the build prerequisites above plus `dpkg-dev` and Python 3 on your build machine. From the checkout, run `cargo fetch --locked` once, then `scripts/package-deb.sh ./dist`. The script packages the binaries and declares their runtime dependencies.
 
-[Guarded mock controls and test results](docs/mock-controls.md) · [Tray usage and D-Bus API](docs/desktop-integration.md) · [Panel behavior and GUI tests](docs/status-panel.md) · [Live panel screenshot](docs/images/status-panel.png)
+[Guarded mock controls and test results](docs/mock-controls.md) · [Tray usage and D-Bus API](docs/desktop-integration.md) · [Panel behavior and GUI tests](docs/status-panel.md)
 
 ## Run the diagnostic CLI
 
