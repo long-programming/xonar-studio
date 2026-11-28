@@ -45,6 +45,15 @@ fn main() {
             "KDE Frameworks 6 StatusNotifierItem development files (libkf6statusnotifieritem-dev)",
         );
     build.include(kde_prefix.join(include));
+    if env::var("PROFILE").as_deref() == Ok("release") {
+        // Qt and KF inline diagnostics can embed __FILE__ from a local SDK.
+        let qt_headers = pkg_config::get_variable("Qt6Core", "includedir").expect("Qt 6 headers");
+        build.flag(format!("-ffile-prefix-map={qt_headers}=/include/qt6"));
+        build.flag(format!(
+            "-ffile-prefix-map={}=/include/KF6/KStatusNotifierItem",
+            kde_prefix.join(include).display()
+        ));
+    }
     // Debian uses lib/<multiarch>, other installations commonly use lib or lib64.
     for subdir in qt_libdir
         .strip_prefix(&qt_prefix)
