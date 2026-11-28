@@ -37,9 +37,9 @@ void MockControls::send(const QJsonObject &command) {
 }
 void MockControls::refresh() { send({{"op","refresh"}}); }
 void MockControls::cancel() { send({{"op","cancel"}, {"generation",m_generation}}); }
-void MockControls::request(const QString &slot, const QString &id, const QString &kind, const QVariant &value) {
+void MockControls::request(const QString &slot, const QString &id, const QString &kind, const QJSValue &value) {
     send({{"op","request"}, {"revision",m_revision}, {"generation",m_generation},
-          {"slot",slot}, {"id",id}, {"action",QJsonObject{{"kind",kind},{"value",QJsonValue::fromVariant(value)}}}});
+          {"slot",slot}, {"id",id}, {"action",QJsonObject{{"kind",kind},{"value",QJsonValue::fromVariant(value.toVariant())}}}});
 }
 
 void MockControls::receive() {

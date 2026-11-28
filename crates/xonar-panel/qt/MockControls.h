@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QJSValue>
 #include <QProcess>
 #include <QTimer>
 #include <QVariantMap>
@@ -19,7 +20,7 @@ public:
     QVariantMap choices() const { return m_choices; }
     QString phase() const { return m_phase; }
     QString message() const { return m_message; }
-    Q_INVOKABLE void request(const QString &slot, const QString &id, const QString &kind, const QVariant &value);
+    Q_INVOKABLE void request(const QString &slot, const QString &id, const QString &kind, const QJSValue &value);
     Q_INVOKABLE void cancel();
 signals:
     void changed();

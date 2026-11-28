@@ -117,6 +117,7 @@ pub fn model(backend: &dyn Backend, mock: bool) -> Value {
             "output":enum_value(&controls,"Analog Output"),"masterCdb":gains,
             "masterOn":switch(&controls,"Master Playback Switch"),
             "filter":enum_value(&controls,"DAC Filter Playback Enum"),"deemphasis":switch(&controls,"De-emphasis Playback Switch"),
+            "inputMonitors": xonar_discovery::stx_settings::input_monitors(&controls),
             "antipop":card.antipop_parameters,"pcm":pcm,"session":graph.as_ref().and_then(|g|desktop(&card,g))}));
     }
     devices.sort_by(|a, b| {

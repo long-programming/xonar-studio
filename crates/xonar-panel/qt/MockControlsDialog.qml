@@ -10,6 +10,7 @@ Controls.Dialog {
     readonly property var options: controller?.choices[card.slot] ?? null
     readonly property bool busy: !!controller?.phase
     function request(kind, value) { controller.request(card.slot, card.id, kind, value) }
+    function setMixer(control, value) { request("setting", {control: control, value: value}) }
     function outputName(value) {
         return value === "Headphones" ? qsTr("Rear headphones") : value === "FP Headphones" ? qsTr("Front headphones") : value
     }
@@ -23,41 +24,118 @@ Controls.Dialog {
 
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
-        Controls.Label { text: qsTr("Analog output"); font.bold: true }
-        Flow {
+        Controls.TabBar {
+            id: tabs
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-            Repeater {
-                model: dialog.options?.outputs ?? []
-                Controls.Button {
-                    required property string modelData
-                    text: dialog.outputName(modelData)
-                    Accessible.name: qsTr("Switch to %1").arg(text)
-                    highlighted: modelData === dialog.card.output
-                    enabled: !dialog.busy
-                    onClicked: dialog.request("output", modelData)
+            Controls.TabButton { text: qsTr("Output"); Accessible.onPressAction: tabs.setCurrentIndex(0) }
+            Controls.TabButton { text: qsTr("DAC"); Accessible.onPressAction: tabs.setCurrentIndex(1) }
+            Controls.TabButton { text: qsTr("Monitoring"); Accessible.onPressAction: tabs.setCurrentIndex(2) }
+        }
+        ColumnLayout {
+            visible: tabs.currentIndex === 0
+            Layout.fillWidth: true
+            Controls.Label { text: qsTr("Analog output"); font.bold: true }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: dialog.options?.outputs ?? []
+                    Controls.Button {
+                        required property string modelData
+                        text: dialog.outputName(modelData)
+                        Accessible.name: qsTr("Switch to %1").arg(text)
+                        highlighted: modelData === dialog.card.output
+                        enabled: !dialog.busy
+                        onClicked: dialog.request("output", modelData)
+                    }
+                }
+            }
+            Controls.Label { text: qsTr("Headphone gain"); font.bold: true }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: qsTr("Choose a headphone output to change gain.")
+                visible: dialog.card.output === "Speakers"
+                wrapMode: Text.Wrap
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: dialog.options?.bands ?? []
+                    Controls.Button {
+                        required property string modelData
+                        text: modelData
+                        Accessible.name: qsTr("Select gain %1").arg(text)
+                        highlighted: modelData === dialog.card.gain
+                        enabled: !dialog.busy
+                        onClicked: dialog.request("gain", modelData)
+                    }
                 }
             }
         }
-        Controls.Label { text: qsTr("Headphone gain"); font.bold: true }
-        Controls.Label {
+        ColumnLayout {
+            visible: tabs.currentIndex === 1
             Layout.fillWidth: true
-            text: qsTr("Choose a headphone output to change gain.")
-            visible: dialog.card.output === "Speakers"
-            wrapMode: Text.Wrap
+            Controls.Label { text: qsTr("DAC reconstruction filter"); font.bold: true }
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                Repeater {
+                    model: dialog.options?.filters ?? []
+                    Controls.Button {
+                        required property string modelData
+                        text: modelData
+                        Accessible.name: qsTr("Select %1 filter").arg(modelData)
+                        highlighted: modelData === dialog.card.filter
+                        enabled: !dialog.busy
+                        onClicked: dialog.setMixer("filter", modelData)
+                    }
+                }
+                Controls.Label { visible: !dialog.options?.filters?.length; text: qsTr("Filter control unavailable") }
+            }
+            Controls.Button {
+                text: dialog.card.deemphasis === true ? qsTr("Disable de-emphasis") : qsTr("Enable de-emphasis")
+                enabled: !dialog.busy && dialog.options?.deemphasis === true
+                onClicked: dialog.setMixer("deemphasis", !dialog.card.deemphasis)
+            }
         }
-        Flow {
+        ColumnLayout {
+            visible: tabs.currentIndex === 2
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
             Repeater {
-                model: dialog.options?.bands ?? []
-                Controls.Button {
+                model: ["analog", "digital"]
+                ColumnLayout {
+                    id: inputRow
                     required property string modelData
-                    text: modelData
-                    Accessible.name: qsTr("Select gain %1").arg(text)
-                    highlighted: modelData === dialog.card.gain
-                    enabled: !dialog.busy
-                    onClicked: dialog.request("gain", modelData)
+                    readonly property var reading: dialog.card.inputMonitors?.[modelData]
+                    readonly property var available: dialog.options?.monitors?.[modelData]
+                    readonly property string mixer: modelData + "Monitor"
+                    Layout.fillWidth: true
+                    Controls.Label { text: inputRow.modelData === "analog" ? qsTr("Analog input") : qsTr("Digital input"); font.bold: true }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        Controls.Button {
+                            text: inputRow.reading?.enabled === true ? qsTr("Disable monitor") : qsTr("Enable monitor")
+                            Accessible.name: inputRow.reading?.enabled === true
+                                ? qsTr("Disable %1 monitor").arg(inputRow.modelData) : qsTr("Enable %1 monitor").arg(inputRow.modelData)
+                            enabled: !dialog.busy && inputRow.available?.toggle === true &&
+                                (inputRow.reading?.enabled === true || typeof inputRow.reading?.levelCdb === "number")
+                            onClicked: dialog.setMixer(inputRow.mixer, !inputRow.reading.enabled)
+                        }
+                        Repeater {
+                            model: [-600, 0]
+                            Controls.Button {
+                                required property int modelData
+                                text: modelData === 0 ? qsTr("0 dB") : qsTr("−6 dB")
+                                Accessible.name: qsTr("Set %1 monitor to %2").arg(inputRow.modelData).arg(text)
+                                highlighted: inputRow.reading?.levelCdb === modelData
+                                enabled: !dialog.busy && inputRow.available?.level === true &&
+                                    (modelData <= inputRow.reading?.levelCdb || typeof inputRow.reading?.enabled === "boolean")
+                                onClicked: dialog.setMixer(inputRow.mixer + "Level", modelData)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -77,9 +155,10 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: dialog.controller?.phase || dialog.controller?.message || (dialog.options
-                ? qsTr("Switching mutes the mock output. Higher headphone gain requires an explicit unmute.")
-                : qsTr("Controls unavailable for this fixture."))
+            text: dialog.controller?.phase || dialog.controller?.message ||
+                (!dialog.options ? qsTr("Controls unavailable for this fixture.") :
+                 tabs.currentIndex === 2 ? qsTr("Enabling a monitor or raising its active level leaves the master muted.") :
+                 qsTr("Switching mutes the mock output. Higher headphone gain requires an explicit unmute."))
         }
     }
 }

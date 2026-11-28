@@ -58,7 +58,8 @@ class Window:
         while time.monotonic() < deadline:
             for node in self.visible_nodes():
                 if node.get_name() == name and node.get_state_set().contains(Atspi.StateType.ENABLED):
-                    assert node.do_action(0), name
+                    actions = [node.get_action_name(i).lower() for i in range(node.get_n_actions())]
+                    assert actions and node.do_action(actions.index("press") if "press" in actions else 0), name
                     return
             time.sleep(0.025)
         raise AssertionError(f"Button unavailable: {name}")
@@ -195,6 +196,72 @@ def control_test(directory):
         def card():
             return json.loads(get("org.xonarstudio.Studio.Status1", "SnapshotJson"))["cards"][0]
 
+        def wait_card(predicate):
+            deadline = time.monotonic() + 8
+            while not predicate(card()):
+                assert time.monotonic() < deadline, card()
+                time.sleep(0.025)
+
+        def replace_report(report):
+            temp = fixture.with_suffix(".next")
+            temp.write_text(json.dumps(report))
+            temp.replace(fixture)
+
+        def start_for_external_change(button, filter_index=0):
+            # Observe the guard engaging on D-Bus. Traversing the complete
+            # accessibility tree here can outlast a short transition under strace.
+            seed = json.loads(original)
+            ctl = {c["name"]: c for c in seed["devices"][0]["controls"]}
+            ctl["Master Playback Volume"]["value"] = [255, 255]
+            ctl["Master Playback Volume"]["db"]["current_cdb"] = [0, 0]
+            ctl["DAC Filter Playback Enum"]["value"] = [filter_index]
+            replace_report(seed)
+            wait_card(lambda c: c["masterOn"] and c["masterCdb"] == [0, 0])
+            window.click(button)
+            wait_card(lambda c: not c["masterOn"])
+
+        def apply_setting(button, observed, *, muted=False):
+            window.click(button)
+            wait_card(observed)
+            window.expect("Applied. Master remains muted." if muted else "Applied.", absent=("Cancel transition",))
+            assert card()["masterOn"] == (not muted)
+
+        window.click("DAC")
+        apply_setting("Select Slow Roll-off filter", lambda c: c["filter"] == "Slow Roll-off")
+        apply_setting("Enable de-emphasis", lambda c: c["deemphasis"])
+        window.click("Monitoring")
+        apply_setting("Set analog monitor to −6 dB", lambda c: c["inputMonitors"]["analog"]["levelCdb"] == -600)
+        apply_setting("Enable analog monitor", lambda c: c["inputMonitors"]["analog"]["enabled"], muted=True)
+        apply_setting("Unmute master", lambda c: c["masterOn"])
+        apply_setting("Set analog monitor to 0 dB", lambda c: c["inputMonitors"]["analog"]["levelCdb"] == 0, muted=True)
+        apply_setting("Enable digital monitor", lambda c: c["inputMonitors"]["digital"]["enabled"], muted=True)
+        assert card()["inputMonitors"]["analog"]["enabled"]
+        apply_setting("Set digital monitor to −6 dB", lambda c: c["inputMonitors"]["digital"]["levelCdb"] == -600, muted=True)
+        apply_setting("Disable analog monitor", lambda c: not c["inputMonitors"]["analog"]["enabled"], muted=True)
+        assert card()["inputMonitors"]["digital"] == {"enabled": True, "levelCdb": -600}
+        window.click("Disable digital monitor")
+        window.click("Cancel transition")
+        window.expect("Transition cancelled. Master remains muted.")
+        stopped = card()
+        time.sleep(0.35)
+        assert card() == stopped and not stopped["masterOn"] and fixture.read_bytes() == original
+
+        window.click("DAC")
+        start_for_external_change("Select Sharp Roll-off filter", filter_index=1)
+        report = json.loads(original)
+        mixer = {c["name"]: c for c in report["devices"][0]["controls"]}
+        mixer["DAC Filter Playback Enum"]["value"] = [1]
+        mixer["Digital Input Monitor Playback Switch"]["value"] = [True]
+        replace_report(report)
+        window.expect("Transition stopped by an external change.")
+        time.sleep(0.35)
+        assert card()["filter"] == "Slow Roll-off" and not card()["deemphasis"]
+        assert card()["inputMonitors"]["digital"] == {"enabled": True, "levelCdb": 0}
+        temp = fixture.with_suffix(".next")
+        temp.write_bytes(original)
+        temp.replace(fixture)
+        window.expect("External mock status received.")
+        window.click("Output")
         window.click("Switch to Rear headphones")
         window.expect("Applied.", "Select gain 32-64 ohms")
         assert card()["output"] == "Headphones" and card()["session"]["routes"] == ["rear-headphones"]
@@ -222,24 +289,20 @@ def control_test(directory):
         stopped = card()
         assert not stopped["masterOn"]
 
-        # A different writer publishes a full replacement while the dialog is switching.
-        target = "Switch to Speakers" if stopped["output"] != "Speakers" else "Switch to Rear headphones"
-        window.click(target)
-        window.expect("Cancel transition")
+        # A different writer publishes a full report while the output guard is engaged.
+        start_for_external_change("Switch to Rear headphones")
         report = json.loads(original)
         mixer = {c["name"]: c for c in report["devices"][0]["controls"]}
         mixer["Analog Output"]["value"] = [2]
         mixer["Master Playback Switch"]["value"] = [False]
         mixer["Master Playback Volume"]["value"] = [143, 151]
         mixer["Master Playback Volume"]["db"]["current_cdb"] = [-5600, -5200]
-        temp = fixture.with_suffix(".next")
-        temp.write_text(json.dumps(report))
-        temp.replace(fixture)
+        replace_report(report)
         window.expect("Transition stopped by an external change.", "Unmute master")
         time.sleep(0.4)
         assert card()["output"] == "FP Headphones" and card()["masterCdb"] == [-5600, -5200]
         assert not card()["masterOn"]
-        print("PASS rendered mock controls, hardware and graph readback over D-Bus, explicit unmute, "
+        print("PASS rendered DAC, de-emphasis, independent monitor switches and levels, output, gain, D-Bus readback, "
               "cancel, fixture preservation and external change during switching")
     finally:
         window.close()

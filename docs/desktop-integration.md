@@ -18,6 +18,8 @@ Both services expose `org.xonarstudio.Studio.Status1` at `/org/xonarstudio/Studi
 | `CardIds` | `as` | ALSA IDs of the STX cards in the snapshot |
 | `SnapshotJson` | `s` | UTF-8 JSON string with the same schema as `xonar-studio --snapshot`. The mock endpoint includes in-memory control changes for its running panel. The one-shot command reads the original fixture. It starts as `{}`. The `cards` array includes PCI slots, hardware status, and session readings. The `errors` array carries diagnostics. |
 
+Each card’s `filter` and `deemphasis` report its DAC settings. Under `inputMonitors`, the `analog` and `digital` objects each contain `enabled` and `levelCdb`. A level of −600 means −6 dB. The monitor values are independent of desktop sink mute and volume. [Mock DAC and monitor controls](mock-controls.md)
+
 For example, read the current live state and monitor subsequent updates from a terminal in the same desktop session.
 
 ```sh

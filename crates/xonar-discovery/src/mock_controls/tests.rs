@@ -294,3 +294,229 @@ fn one_sided_switch_readback_keeps_the_simulated_master_muted() {
         assert_eq!(state(&m).levels, [FLOOR; 2]);
     }
 }
+
+fn set(m: &mut GuardedMock, control: Setting, value: Value) -> Result<&'static str> {
+    m.request(SLOT, "STX", Request::Setting { control, value })
+}
+
+#[test]
+fn dac_and_monitor_changes_survive_readback_and_preserve_other_controls() {
+    use Setting::*;
+    for mock in [
+        Mock::example().unwrap(),
+        Mock::from_json(include_bytes!("../../../../docs/evidence/chupacabra.json")).unwrap(),
+    ] {
+        let mut m = GuardedMock::new(mock);
+        let graph = json!(&m.backend.0.routing);
+        for (setting, value, expected, leave_muted) in [
+            (Filter, json!("Slow Roll-off"), 1, false),
+            (Filter, json!("Sharp Roll-off"), 0, false),
+            (Deemphasis, json!(true), 1, false),
+            (Deemphasis, json!(false), 0, false),
+            (AnalogMonitorLevel, json!(-600), -600, false),
+            (AnalogMonitor, json!(true), 1, true),
+            (AnalogMonitorLevel, json!(0), 0, true),
+            (AnalogMonitorLevel, json!(-600), -600, false),
+            (AnalogMonitor, json!(false), 0, false),
+            (AnalogMonitorLevel, json!(0), 0, false),
+            (DigitalMonitorLevel, json!(-600), -600, false),
+            (DigitalMonitor, json!(true), 1, true),
+            (DigitalMonitorLevel, json!(0), 0, true),
+            (DigitalMonitor, json!(false), 0, false),
+        ] {
+            let initial = state(&m);
+            let previous = m.backend.0.devices[0].controls.clone();
+            let (target, _) = setting.read(&previous, true).unwrap();
+            let (e, _) = read(&m.backend.0.devices[0]).unwrap();
+            set(&mut m, setting, value).unwrap();
+            assert!(!state(&m).on && m.phase().is_some());
+            while m.pending.as_ref().unwrap().phase != Phase::Verify {
+                m.step().unwrap();
+            }
+            assert_eq!(state(&m).levels, [FLOOR; 2]);
+            assert_eq!(
+                setting
+                    .read(&m.backend.0.devices[0].controls, true)
+                    .unwrap()
+                    .1,
+                expected
+            );
+            finish(&mut m);
+            assert_eq!(
+                state(&m),
+                State {
+                    on: !leave_muted,
+                    ..initial
+                }
+            );
+            for (i, old) in previous
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != target && *i != e.master)
+            {
+                assert_eq!(
+                    json!(old),
+                    json!(&m.backend.0.devices[0].controls[i]),
+                    "unrelated control {}",
+                    old.name
+                );
+            }
+            assert_eq!(json!(&m.backend.0.routing), graph);
+            if leave_muted {
+                m.request(SLOT, "STX", Request::Mute(false)).unwrap();
+                finish(&mut m);
+            }
+        }
+    }
+}
+
+#[test]
+fn all_settings_cancel_at_each_phase_and_never_replay() {
+    use Setting::*;
+    for (setting, value) in [
+        (Filter, json!("Slow Roll-off")),
+        (Deemphasis, json!(true)),
+        (AnalogMonitor, json!(true)),
+        (DigitalMonitor, json!(true)),
+        (AnalogMonitorLevel, json!(-600)),
+        (DigitalMonitorLevel, json!(-600)),
+    ] {
+        for phase in [
+            Phase::Attenuate,
+            Phase::Apply,
+            Phase::Verify,
+            Phase::Restore,
+            Phase::Release,
+        ] {
+            let mut m = device(0, 0, true, [185, 163]);
+            let old = setting
+                .read(&m.backend.0.devices[0].controls, true)
+                .unwrap()
+                .1;
+            set(&mut m, setting, value.clone()).unwrap();
+            while m.pending.as_ref().unwrap().phase != phase {
+                m.step().unwrap();
+            }
+            m.cancel();
+            let stopped = json!(&m.backend.0);
+            m.step().unwrap();
+            assert_eq!(json!(&m.backend.0), stopped);
+            assert!(m.phase().is_none() && !state(&m).on);
+            let expected = if matches!(phase, Phase::Attenuate | Phase::Apply) {
+                old
+            } else {
+                setting.target(&value).unwrap()
+            };
+            assert_eq!(
+                setting
+                    .read(&m.backend.0.devices[0].controls, true)
+                    .unwrap()
+                    .1,
+                expected
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_settings_are_local_to_the_affected_capability() {
+    use Setting::*;
+    let mut m = device(0, 0, false, [155, 175]);
+    let initial = state(&m);
+    for (setting, value) in [
+        (Filter, json!("Sharp")),
+        (Deemphasis, json!(1)),
+        (AnalogMonitor, json!("off")),
+        (DigitalMonitorLevel, json!(-300)),
+    ] {
+        assert!(set(&mut m, setting, value).is_err());
+        assert_eq!(state(&m), initial);
+        assert!(m.phase().is_none());
+    }
+    let controls = &mut m.backend.0.devices[0].controls;
+    let (idx, _) = AnalogMonitorLevel.read(controls, true).unwrap();
+    controls[idx].db.as_mut().unwrap().current_cdb[0] = -600;
+    let (idx, _) = Filter.read(controls, true).unwrap();
+    controls[idx].info.as_mut().unwrap().writable = false;
+    controls.retain(|c| c.name != "De-emphasis Playback Switch");
+    let opts = m.choices(SLOT, "STX").unwrap();
+    assert_eq!(opts["filters"], json!([]));
+    assert_eq!(opts["deemphasis"], false);
+    assert_eq!(opts["monitors"]["analog"]["level"], false);
+    assert_eq!(opts["monitors"]["digital"]["level"], true);
+    assert!(set(&mut m, AnalogMonitor, json!(true)).is_err());
+    assert!(set(&mut m, Filter, json!("Slow Roll-off")).is_err());
+    assert!(set(&mut m, Deemphasis, json!(true)).is_err());
+    set(&mut m, DigitalMonitorLevel, json!(-600)).unwrap();
+    finish(&mut m);
+    assert_eq!(state(&m), initial);
+    switch(&mut m, 1);
+    finish(&mut m);
+    assert_eq!(state(&m).output, 1);
+}
+
+#[test]
+fn changes_to_target_peer_or_dac_readback_abort_without_releasing_mute() {
+    use Setting::*;
+    for (changed, external) in [
+        (AnalogMonitor, 0),
+        (AnalogMonitorLevel, -600),
+        (Filter, 1),
+        (Deemphasis, 1),
+        (DigitalMonitor, 1),
+    ] {
+        let mut m = device(0, 0, true, [170, 185]);
+        set(&mut m, AnalogMonitor, json!(true)).unwrap();
+        while m.pending.as_ref().unwrap().phase != Phase::Release {
+            m.step().unwrap();
+        }
+        changed
+            .apply_to_mock(&mut m.backend.0.devices[0].controls, external)
+            .unwrap();
+        let observed = json!(&m.backend.0);
+        assert!(m.step().is_err());
+        m.step().unwrap();
+        assert_eq!(json!(&m.backend.0), observed);
+        assert!(m.phase().is_none() && !state(&m).on);
+    }
+}
+
+#[test]
+fn monitor_status_distinguishes_missing_off_and_zero_db_on_both_paths() {
+    use crate::stx_settings::input_monitors;
+    use Setting::*;
+    let mut m = device(0, 0, true, [180, 165]);
+    let controls = &mut m.backend.0.devices[0].controls;
+    AnalogMonitor.apply_to_mock(controls, 1).unwrap();
+    AnalogMonitorLevel.apply_to_mock(controls, -600).unwrap();
+    DigitalMonitor.apply_to_mock(controls, 1).unwrap();
+    assert_eq!(
+        input_monitors(controls),
+        json!({
+            "analog":{"enabled":true,"levelCdb":-600},
+            "digital":{"enabled":true,"levelCdb":0}
+        })
+    );
+    DigitalMonitor.apply_to_mock(controls, 0).unwrap();
+    let (i, _) = DigitalMonitorLevel.read(controls, true).unwrap();
+    controls[i].info.as_mut().unwrap().writable = false;
+    let (i, _) = AnalogMonitor.read(controls, true).unwrap();
+    controls[i].info.as_mut().unwrap().inactive = true;
+    controls.retain(|c| c.name != "Analog Input Monitor Playback Volume");
+    assert_eq!(
+        input_monitors(controls),
+        json!({
+            "analog":{"enabled":null,"levelCdb":null},
+            "digital":{"enabled":false,"levelCdb":0}
+        })
+    );
+    let opts = m.choices(SLOT, "STX").unwrap();
+    assert_eq!(
+        opts["monitors"]["digital"],
+        json!({"toggle":true,"level":false})
+    );
+    assert_eq!(
+        opts["monitors"]["analog"],
+        json!({"toggle":false,"level":false})
+    );
+}

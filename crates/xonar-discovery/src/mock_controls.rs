@@ -1,8 +1,10 @@
 //! Guarded writes to a private, in-memory mock report. Linux has no write implementation.
+use crate::stx_settings::{FILTERS, Setting, element, observed_settings};
 use crate::{Control, Domain, ElementInfo, Inventory, Mock};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub const OUTPUTS: [&str; 3] = ["Speakers", "Headphones", "FP Headphones"];
 pub const BANDS: [&str; 4] = ["< 32 ohms", "32-64 ohms", "64-300 ohms", "300-600 ohms"];
@@ -25,6 +27,7 @@ pub enum Request {
     Output(String),
     Gain(String),
     Mute(bool),
+    Setting { control: Setting, value: Value },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,19 +46,9 @@ struct Elements {
 }
 
 fn control<'a>(controls: &'a [Control], name: &str) -> Result<(usize, &'a ElementInfo, &'a Value)> {
-    let mut matches = controls.iter().enumerate().filter(|(_, c)| {
-        c.name == name
-            && c.interface.eq_ignore_ascii_case("MIXER")
-            && (c.index, c.device, c.subdevice) == (0, 0, 0)
-    });
-    let (i, c) = matches.next().with_context(|| format!("Missing {name}"))?;
-    ensure!(matches.next().is_none(), "Ambiguous {name}");
-    let info = c.info.as_ref().context("Missing control metadata")?;
-    ensure!(
-        info.readable && info.writable && !info.inactive && c.errors.is_empty(),
-        "{name} is unavailable"
-    );
-    Ok((i, info, c.value.as_ref().context("Missing control value")?))
+    let (index, info, value) = element(controls, name)?;
+    ensure!(info.writable, "{name} is read-only");
+    Ok((index, info, value))
 }
 
 fn selection(controls: &[Control], name: &str, labels: &[&str]) -> Result<(usize, usize)> {
@@ -153,6 +146,8 @@ struct Transaction {
     expected: State,
     destination: State,
     graph: GraphRoute,
+    settings: BTreeMap<Setting, i64>,
+    change: Option<(Setting, i64)>,
     phase: Phase,
 }
 
@@ -288,9 +283,19 @@ impl GuardedMock {
             .map(|(_, v)| v)
             .collect();
         let can_unmute = outputs.contains(&OUTPUTS[state.output]);
-        Ok(
-            json!({"outputs":outputs,"canUnmute":can_unmute,"bands":if state.output == 0 || !can_unmute { &[][..] } else { &BANDS[..] }}),
-        )
+        let controls = &self.backend.0.devices[index].controls;
+        let writable = |setting: Setting| can_unmute && setting.read(controls, true).is_ok();
+        let monitor = |switch: Setting, level: Setting| {
+            json!({
+                "toggle":writable(switch), "level":writable(level)
+            })
+        };
+        Ok(json!({"outputs":outputs,"canUnmute":can_unmute,
+            "bands":if state.output == 0 || !can_unmute { &[][..] } else { &BANDS[..] },
+            "filters":if writable(Setting::Filter) { &FILTERS[..] } else { &[][..] },
+            "deemphasis":writable(Setting::Deemphasis),
+            "monitors":{"analog":monitor(Setting::AnalogMonitor,Setting::AnalogMonitorLevel),
+                        "digital":monitor(Setting::DigitalMonitor,Setting::DigitalMonitorLevel)}}))
     }
 
     pub fn cancel(&mut self) -> &'static str {
@@ -317,6 +322,9 @@ impl GuardedMock {
             self.pending.is_none(),
             "A transition is already in progress"
         );
+        let controls = &self.backend.0.devices[index].controls;
+        let settings = observed_settings(controls);
+        let mut change = None;
         let mut dest = state;
 
         let phase = match request {
@@ -348,6 +356,18 @@ impl GuardedMock {
                 }
                 Phase::Attenuate
             }
+            Request::Setting { control, value } => {
+                let (_, old) = control.read(controls, true)?;
+                let target = control.target(&value)?;
+                if old == target {
+                    return Ok("Setting already selected.");
+                }
+                if control.explicit_unmute(old, target, &settings)? {
+                    dest.on = false;
+                }
+                change = Some((control, target));
+                Phase::Attenuate
+            }
             Request::Mute(false) => {
                 if state.on {
                     return Ok("Master already unmuted.");
@@ -365,6 +385,8 @@ impl GuardedMock {
             expected: State { on: false, ..state },
             destination: dest,
             graph,
+            settings,
+            change,
             phase,
         });
         Ok("Transition in progress.")
@@ -378,7 +400,7 @@ impl GuardedMock {
         let inv = &mut self.backend.0.devices[t.card];
         let (e, actual) = read(inv)?;
         ensure!(
-            actual == t.expected && !actual.on,
+            actual == t.expected && !actual.on && observed_settings(&inv.controls) == t.settings,
             "Control readback changed. Transition stopped."
         );
         let route = self
@@ -422,7 +444,10 @@ impl GuardedMock {
                     actual.levels == [FLOOR; 2],
                     "Switch requires full attenuation"
                 );
-                if actual.output != dest.output {
+                if let Some((setting, target)) = t.change {
+                    setting.apply_to_mock(&mut inv.controls, target)?;
+                    t.settings.insert(setting, target);
+                } else if actual.output != dest.output {
                     *route = t.graph.target.clone();
                     t.graph.observed = route.clone();
                     inv.controls[e.output].value = Some(json!([dest.output]));

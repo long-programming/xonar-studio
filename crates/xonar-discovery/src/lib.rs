@@ -3,6 +3,7 @@ mod alsa;
 mod linux;
 pub mod mock_controls;
 pub mod routing;
+pub mod stx_settings;
 
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
