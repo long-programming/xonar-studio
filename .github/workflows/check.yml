@@ -20,6 +20,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --features xonar-panel/desktop --frozen -- -D warnings
       - run: cargo test --workspace --frozen
+      - name: Verify a missing or stale accessibility socket skips the panel check
+        run: /usr/bin/python3 tests/test_panel_accessibility.py
       - run: scripts/build-release.sh --offline
       - run: target/release/xonarctl report --mock --json > /dev/null
       - run: cargo build --release --frozen -p xonar-panel --features desktop

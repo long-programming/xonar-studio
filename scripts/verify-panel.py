@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -24,7 +25,15 @@ mode.add_argument("--live", action="store_true", help="read the physical STX and
 args = parser.parse_args()
 binary = args.binary.resolve()
 root = Path(__file__).resolve().parents[1]
+# get_desktop() can abort the process if implicit initialization fails.
+# Explicit initialization opens the connection that the UI checks will use.
+if Atspi.init() not in (0, 1):
+    print("SKIP rendered panel verification: AT-SPI accessibility bus unavailable.", file=sys.stderr)
+    sys.exit(77)
 desktop = Atspi.get_desktop(0)
+if desktop is None:
+    print("SKIP rendered panel verification: AT-SPI desktop unavailable.", file=sys.stderr)
+    sys.exit(77)
 
 
 class Window:

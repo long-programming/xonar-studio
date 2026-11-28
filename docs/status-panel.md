@@ -34,7 +34,7 @@ The host test was passive. Volume, mute and route transitions were driven in the
 
 ## Repeat the checks
 
-The GUI checks inspect visible AT-SPI names in the actual Kirigami window. They require a graphical display, a session bus, Python GI and the Atspi 2.0 typelib. For unattended runs, use a dedicated Xvfb display and a private session bus. When isolating the test's XDG runtime directory for the live check, point `PIPEWIRE_RUNTIME_DIR` at the existing audio server's socket directory.
+The GUI checks inspect visible AT-SPI names in the actual Kirigami window. They require a graphical display, a session bus, Python GI and the Atspi 2.0 typelib. If the accessibility bus or desktop is unavailable at startup, the verifier prints a skip reason and exits with status 77 before starting a panel. The tray and status D-Bus checks run independently. For unattended runs, use a dedicated Xvfb display and a private session bus. When isolating the test's XDG runtime directory for the live check, point `PIPEWIRE_RUNTIME_DIR` at the existing audio server's socket directory.
 
 ```sh
 cargo fmt --all --check
