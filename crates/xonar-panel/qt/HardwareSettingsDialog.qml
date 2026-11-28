@@ -14,6 +14,7 @@ Controls.Dialog {
     property string selected: ""
     property string message: ""
     property bool stale: false
+    property bool readFailed: false
     readonly property var entry: entries.find(e => e.name === selected)
     function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
     function values() {
@@ -29,6 +30,7 @@ Controls.Dialog {
     }
     function clearView() {
         target = null
+        readFailed = false
         entries = []
         opening = ({})
         select("")
@@ -38,6 +40,7 @@ Controls.Dialog {
     }
     function receive(data) {
         if (!visible || data.target.slot !== card.slot || data.target.id !== card.id) return
+        if (readFailed) { message = ""; readFailed = false }
         const changedCard = !target || target.instance !== data.target.instance
         const pending = !same(draft, expected[selected] ?? [])
         target = data.target
@@ -87,7 +90,11 @@ Controls.Dialog {
                 dialog.stale = true
                 Qt.callLater(dialog.read)
             } else {
-                dialog.clearView()
+                // Keep the opening values across a temporary mixer read failure.
+                // receive() verifies the card instance before offering them again.
+                dialog.readFailed = true
+                dialog.entries = []
+                dialog.select("")
             }
         }
     }

@@ -8,7 +8,7 @@ The STX couples several recording inputs. Enabling Line can disable Mic and Aux.
 
 ## Driver defaults and previous values
 
-Only the selected setting shows a default hint. **Reset… → Use driver default** stages the Linux 7.0 initialization value below. **Reset… → When opened** stages the selected setting’s actual value at the beginning of this editing session, including separate left and right values. Review the value and choose **Apply** to write it. The opening values expire when the dialog closes or the card instance changes. Recalling a single capture switch can affect its coupled inputs as described above.
+Only the selected setting shows a default hint. **Reset… → Use driver default** stages the Linux 7.0 initialization value below. **Reset… → When opened** stages the selected setting’s actual value at the beginning of this editing session, including separate left and right values. Review the value and choose **Apply** to write it. The editor remembers the opening values across a temporary read failure on the same card. They expire when the dialog closes or the card instance changes. Recalling a single capture switch can affect its coupled inputs as described above.
 
 | Hardware setting | Linux 7.0 original STX initialization |
 |---|---|

@@ -160,6 +160,8 @@ static const snd_ctl_ext_callback_t callbacks = {
     .write_enumerated = write_enum,
 };
 int snd_ctl_hw_open(snd_ctl_t **ctl, const char *name, int index, int mode) {
+    if (access("/mnt/reader-unavailable", F_OK) == 0)
+        return -EAGAIN;
     if (index != 23)
         return -ENODEV;
     struct card *card = calloc(1, sizeof(*card));

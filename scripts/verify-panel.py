@@ -433,6 +433,13 @@ elif args.virtual_settings:
         window.click("Apply")
         window.expect("Applied and verified on the mixer.")
         assert state.read_bytes() == bytes([0]) + before[1:]
+        blocked = state.with_name("reader-unavailable")
+        blocked.touch()
+        try:
+            window.expect("No editable settings available")
+        finally:
+            blocked.unlink()
+        window.expect("Linux 7.0 driver default · Sharp Roll-off")
         window.click("Reset…")
         window.click("When opened · Slow Roll-off")
         window.click("Apply")

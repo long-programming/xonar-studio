@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -210,6 +211,12 @@ with tempfile.TemporaryDirectory(prefix="xonar-virtual-") as tmp:
         apply(edit, success=False)
         assert state.read_bytes() == before
         (node / "device/uevent").write_text(uevent)
+        retired = lab / ("retired-modified" if modified else "retired-stock")
+        node.rename(retired)
+        shutil.copytree(retired, node)
+        assert view()["target"] != edit["target"]
+        apply(edit, success=False)
+        assert state.read_bytes() == before
         state.write_bytes(opening)
         if args.panel:
             ui = run(
