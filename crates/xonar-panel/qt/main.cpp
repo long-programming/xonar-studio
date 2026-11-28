@@ -40,7 +40,7 @@ extern "C" int panel_run(int argc, char **argv) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("observer", &observer);
     initResources();
-    engine.load(QUrl("qrc:/panel/Main.qml"));
+    engine.load(QUrl(QStringLiteral(XONAR_PANEL_QML_URL)));
     if (engine.rootObjects().isEmpty()) return 1;
     auto *window = qobject_cast<QWindow *>(engine.rootObjects().first());
     if (!window) return 1;

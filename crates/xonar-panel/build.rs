@@ -1,8 +1,34 @@
 use std::{
-    env,
+    collections::hash_map::DefaultHasher,
+    env, fs,
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
     process::Command,
 };
+
+// Reproducible packages share resource timestamps. Give changed screens new
+// URLs so Qt cannot load bytecode cached by an earlier build of the panel.
+fn panel_resource_root(rcc: &Path) -> String {
+    let manifest = "qt/panel.qrc";
+    let inputs = Command::new(rcc)
+        .args(["--list", manifest])
+        .output()
+        .expect("listing panel resources");
+    assert!(inputs.status.success(), "rcc --list failed");
+    let paths = String::from_utf8(inputs.stdout).expect("UTF-8 panel resource paths");
+    let mut paths: Vec<_> = paths.lines().collect();
+    paths.sort_unstable();
+    let mut digest = DefaultHasher::new();
+    fs::read(manifest)
+        .expect("reading panel.qrc")
+        .hash(&mut digest);
+    for path in paths {
+        fs::read(path)
+            .expect("reading panel resource")
+            .hash(&mut digest);
+    }
+    format!("/xonar-studio-{:016x}", digest.finish())
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=qt");
@@ -13,10 +39,13 @@ fn main() {
     let exec = PathBuf::from(
         pkg_config::get_variable("Qt6Core", "libexecdir").expect("Qt 6 development tools"),
     );
+    let resource_root = panel_resource_root(&exec.join("rcc"));
+    let main_url = format!("\"qrc:{resource_root}/panel/Main.qml\"");
     let mut build = cc::Build::new();
     build
         .cpp(true)
         .std("c++17")
+        .define("XONAR_PANEL_QML_URL", main_url.as_str())
         .define(
             "XONAR_STUDIO_VERSION",
             concat!("\"", env!("CARGO_PKG_VERSION"), "\""),
@@ -92,7 +121,15 @@ fn main() {
         ),
         (
             "rcc",
-            vec!["-name", "panel", "qt/panel.qrc", "-o", "qrc_panel.cpp"],
+            vec![
+                "--root",
+                &resource_root,
+                "-name",
+                "panel",
+                "qt/panel.qrc",
+                "-o",
+                "qrc_panel.cpp",
+            ],
         ),
     ] {
         let mut command = Command::new(exec.join(tool));

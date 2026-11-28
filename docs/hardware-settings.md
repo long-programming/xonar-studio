@@ -1,6 +1,8 @@
 # Hardware settings in the development build
 
-Open **Hardware settings…** on the live Essence STX panel. Choose a setting and edit its value. **Apply** submits one ALSA mixer element and reads it back. Stereo Aux capture levels can be set independently. Opening the panel, selecting a setting, and staging a reset use read-only observations. The CLI and session D-Bus status interface remain read-only.
+In KDE’s application launcher, choose **Multimedia → Xonar Studio**. For a per-user installation, you can also run `~/.local/bin/xonar-studio`. On the **Live hardware** panel, open **Hardware settings…** beside the Essence STX heading.
+
+Choose a setting and edit its value. **Apply** submits one ALSA mixer element and reads it back. Stereo Aux capture levels can be set independently. Opening the panel, selecting a setting, and staging a reset use read-only observations. The CLI and session D-Bus status interface remain read-only.
 
 The editor identifies the original STX by PCI ID, subsystem, slot, ALSA ID and the current kernel card instance. Both the standard Linux driver and the anti-pop trial expose the same mixer interface. A setting appears when the driver exposes the expected writable type, channel count, options and, for levels, dB mapping. ALSA locks cover the comparison with the observed value, the write and the readback. A busy control, replacement card or conflicting edit requires a fresh reading. The editor never replays a request after interruption.
 
@@ -35,3 +37,5 @@ scripts/verify-hardware-settings.py target/debug/xonar-studio
 ```
 
 The existing mock backend continues to exercise guarded output switching, headphone gain, master mute, monitoring and profiles. Physical output transitions and acoustic checks remain a separate milestone.
+
+To check an upgrade from the read-only panel, use a private graphical test session and export a temporary `XDG_CACHE_HOME`. Run the previous package’s `verify-panel.py` with its binary in mock mode to populate the Qt cache. Using the same cache, run the candidate’s `verify-panel.py` with its binary and `--live`. The live check opens the hardware editor and reads the displayed default.
