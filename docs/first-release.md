@@ -1,22 +1,23 @@
-# Xonar Studio 0.1.1
+# Xonar Studio 0.2.0
 
-Xonar Studio pairs a live, read-only Essence STX dashboard with an offline control simulator. Kubuntu 26.04 on x86-64 is the tested binary platform. The panel uses Plasma 6, Qt 6, Kirigami, the session bus and the system audio libraries. The package contains the panel, diagnostic CLI, desktop launcher, an example headphone profile, the panel verifier and the GPL license.
+Xonar Studio pairs live Essence STX hardware settings and status with an offline control simulator. Kubuntu 26.04 on x86-64 is the tested binary platform. The panel uses Plasma 6, Qt 6, Kirigami, the session bus and the system audio libraries. The package contains the panel, diagnostic CLI, desktop launcher, an example headphone profile, the panel verifier and the GPL license.
 
 ## Open the release
 
-The workspace bundle contains ready-to-run executables. Launch `bin/xonar-studio --mock` from its directory. For the Debian package, you can extract it into a new directory and run it as your desktop user on a system with the runtime dependencies installed.
+Download the amd64 Debian package and `SHA256SUMS` from the [0.2.0 release](https://github.com/long-programming/xonar-studio/releases/tag/v0.2.0). In the download directory, verify the checksum and extract the package to run it as your desktop user on a system with the runtime dependencies installed.
 
 ```sh
-dpkg-deb -x xonar-studio_0.1.1_amd64.deb xonar-0.1
-./xonar-0.1/usr/bin/xonar-studio --mock
-./xonar-0.1/usr/bin/xonarctl report --mock --json
+sha256sum --check --ignore-missing SHA256SUMS
+dpkg-deb -x xonar-studio_0.2.0_amd64.deb xonar-0.2
+./xonar-0.2/usr/bin/xonar-studio --mock
+./xonar-0.2/usr/bin/xonarctl report --mock --json
 ```
 
-Running `xonar-studio` with no arguments opens the read-only hardware observer. The mock and live windows use separate D-Bus names. An installed desktop entry opens live status from the application menu and offers **Open offline mock** as a secondary action. Close the window or choose **Quit** in the tray to end a session. The package has no installer scripts, services or kernel modules.
+Running `xonar-studio` with no arguments opens the live panel. Choose **Hardware settings…** for DAC and capture controls, driver defaults and per-jack headphone gain preferences. KDE selects the output and retains the volume for each route. The mock and live windows use separate D-Bus names. An installed desktop entry opens live status from the application menu and offers **Open offline mock** as a secondary action. Close the window or choose **Quit** in the tray to end a session. The package has no installer scripts, services or kernel modules.
 
 ## Verify the installed panel
 
-Version 0.1.1 checks the AT-SPI accessibility connection before opening a verification window. An unavailable bus or desktop reports a skip and exits with status 77. Exit status 0 means the requested check passed.
+The panel verifier checks the AT-SPI accessibility connection before opening a verification window. An unavailable bus or desktop reports a skip and exits with status 77. Exit status 0 means the requested check passed.
 
 With the per-user installation, run the following from a graphical session. The first command tests a mock fixture. The second compares the visible live panel with a read-only hardware snapshot.
 
@@ -50,4 +51,4 @@ One portable JSON document holds one schema-v1 profile. The required keys are `s
 
 ## Release scope
 
-Live status includes observed ALSA mixer and PCM information, PipeWire graph state, Plasma tray status and a read-only D-Bus interface. Guarded output, gain, mute, filter, de-emphasis, monitor and profile operations run in the offline backend. Physical switching, active-playback transient measurements, calibrated SPL, per-application policy and DSP remain on the roadmap.
+Live status includes observed ALSA mixer and PCM information, PipeWire graph state, Plasma tray status and a read-only D-Bus interface. The live editor can apply DAC and capture settings and recall a saved gain band when KDE switches headphone jacks. Guarded output switching from within Xonar Studio, master mute, monitoring and portable profiles run in the offline backend. [Hardware settings and gain recall](hardware-settings.md)
