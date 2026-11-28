@@ -16,6 +16,7 @@ required-features = ["desktop"]
 
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 xonar-discovery = { path = "../xonar-discovery" }
 

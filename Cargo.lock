@@ -160,6 +160,7 @@ dependencies = [
  "anyhow",
  "cc",
  "pkg-config",
+ "serde",
  "serde_json",
  "xonar-discovery",
 ]

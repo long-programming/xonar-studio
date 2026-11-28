@@ -1,3 +1,4 @@
+mod mock_worker;
 use std::{
     ffi::{CString, c_char},
     os::unix::ffi::OsStrExt,
@@ -13,6 +14,20 @@ fn main() -> ExitCode {
     // The Qt host executes its own binary in a short-lived worker process.
     // Discovery and graph timeouts never block the UI or its event monitors.
     let args: Vec<_> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|s| s == "--mock-worker") {
+        let path = match &args[2..] {
+            [] => None,
+            [path] => Some(Path::new(path)),
+            _ => return 2.into(),
+        };
+        return match mock_worker::run(path) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.get(1).is_some_and(|s| s == "--snapshot") {
         let (mock, path) = match &args[2..] {
             [] => (false, None),

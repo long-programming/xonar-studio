@@ -16,7 +16,7 @@ Both services expose `org.xonarstudio.Studio.Status1` at `/org/xonarstudio/Studi
 | `Revision` | `t` | Unsigned 64-bit counter, initially zero. Increments once for each distinct snapshot published by this process. |
 | `State` | `s` | `starting` before the first result, `ready` for cards without reported errors, `no-device` for an empty successful read, `partial` for cards with reported errors, or `unavailable` for errors without cards |
 | `CardIds` | `as` | ALSA IDs of the STX cards in the snapshot |
-| `SnapshotJson` | `s` | UTF-8 JSON string with the same view data as `xonar-studio --snapshot` for the selected source. It starts as `{}`. The `cards` array includes PCI slots, hardware status, and session readings. The `errors` array carries diagnostics. |
+| `SnapshotJson` | `s` | UTF-8 JSON string with the same schema as `xonar-studio --snapshot`. The mock endpoint includes in-memory control changes for its running panel. The one-shot command reads the original fixture. It starts as `{}`. The `cards` array includes PCI slots, hardware status, and session readings. The `errors` array carries diagnostics. |
 
 For example, read the current live state and monitor subsequent updates from a terminal in the same desktop session.
 

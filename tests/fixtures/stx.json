@@ -1748,6 +1748,14 @@
             {
               "index": 0,
               "name": "speaker"
+            },
+            {
+              "index": 1,
+              "name": "rear-headphones"
+            },
+            {
+              "index": 2,
+              "name": "front-headphones"
             }
           ],
           "Route": [

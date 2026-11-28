@@ -86,8 +86,15 @@ Observer::Observer(bool mockMode, const QString &fixture)
     m_reconcile.setInterval(5000);
     connect(&m_reconcile, &QTimer::timeout, this, [this] { startMonitor(); invalidate(); });
     if (!m_mock || !m_fixture.isEmpty()) m_reconcile.start();
-    startMonitor();
-    collect();
+    if (m_mock) {
+        m_controls = new MockControls(this);
+        connect(m_controls, &MockControls::observed, this, &Observer::publish);
+        m_controls->start(m_fixture);
+        collect();
+    } else {
+        startMonitor();
+        collect();
+    }
 }
 
 Observer::~Observer() {
@@ -153,12 +160,13 @@ void Observer::invalidate() {
 
 void Observer::collect() {
     if (m_query.state() != QProcess::NotRunning) { m_again = true; return; }
-    QStringList args{"--snapshot"};
-    if (!m_fixture.isEmpty()) {
-        if (!m_files.files().contains(m_fixture) && QFileInfo::exists(m_fixture)) m_files.addPath(m_fixture);
-        args << "--mock-file" << m_fixture;
-    } else if (m_mock) args << "--mock";
-    m_query.start(QCoreApplication::applicationFilePath(), args);
+    if (m_controls) {
+        if (!m_fixture.isEmpty() && !m_files.files().contains(m_fixture) && QFileInfo::exists(m_fixture))
+            m_files.addPath(m_fixture);
+        m_controls->refresh();
+        return;
+    }
+    m_query.start(QCoreApplication::applicationFilePath(), {"--snapshot"});
 }
 
 void Observer::delivered(int code, QProcess::ExitStatus status) {

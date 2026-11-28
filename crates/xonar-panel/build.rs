@@ -74,6 +74,10 @@ fn main() {
         ("moc", vec!["qt/Observer.h", "-o", "moc_Observer.cpp"]),
         ("moc", vec!["qt/Desktop.h", "-o", "moc_Desktop.cpp"]),
         (
+            "moc",
+            vec!["qt/MockControls.h", "-o", "moc_MockControls.cpp"],
+        ),
+        (
             "rcc",
             vec!["-name", "panel", "qt/panel.qrc", "-o", "qrc_panel.cpp"],
         ),
@@ -89,6 +93,8 @@ fn main() {
     }
     build
         .file("qt/Observer.cpp")
+        .file("qt/MockControls.cpp")
+        .file(out.join("moc_MockControls.cpp"))
         .file("qt/Desktop.cpp")
         .file(out.join("moc_Desktop.cpp"))
         .file("qt/main.cpp")

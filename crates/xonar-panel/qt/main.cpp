@@ -19,11 +19,11 @@ extern "C" int panel_run(int argc, char **argv) {
     if (QIcon::themeName().isEmpty()) QIcon::setThemeName("breeze");
     app.setWindowIcon(QIcon::fromTheme("audio-card"));
     QCommandLineParser parser;
-    parser.setApplicationDescription("Read-only Essence STX status for KDE Plasma");
+    parser.setApplicationDescription("Essence STX status and offline mock controls for KDE Plasma");
     parser.addHelpOption();
     parser.addVersionOption();
-    parser.addOption({"mock", "Display the built-in offline STX fixture."});
-    parser.addOption({"mock-file", "Follow a schema-v1 mock report on disk.", "path"});
+    parser.addOption({"mock", "Operate a private copy of the built-in STX fixture."});
+    parser.addOption({"mock-file", "Follow a schema-v1 mock report and simulate controls in memory.", "path"});
     parser.process(app);
     if (!parser.positionalArguments().isEmpty() || (parser.isSet("mock") && parser.isSet("mock-file")))
         parser.showHelp(2);

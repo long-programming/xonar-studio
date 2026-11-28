@@ -1,4 +1,5 @@
 #pragma once
+#include "MockControls.h"
 #include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QMap>
@@ -12,11 +13,13 @@ class AlsaWatch;
 class Observer final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap snapshot READ snapshot NOTIFY changed FINAL)
+    Q_PROPERTY(MockControls *mockControls READ mockControls CONSTANT FINAL)
     Q_PROPERTY(bool mock READ mock CONSTANT FINAL)
 public:
     Observer(bool mockMode, const QString &fixture);
     ~Observer() override;
     QVariantMap snapshot() const { return m_snapshot; }
+    MockControls *mockControls() const { return m_controls; }
     bool mock() const { return m_mock; }
 signals:
     void changed();
@@ -30,6 +33,7 @@ private:
     void readMonitor();
     void syncWatches(const QVariantList &cards);
 
+    MockControls *m_controls = nullptr;
     const bool m_mock;
     const QString m_fixture;
     QVariantMap m_snapshot;

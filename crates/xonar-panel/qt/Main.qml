@@ -44,6 +44,11 @@ Kirigami.ApplicationWindow {
     function sinkState(raw) {
         return raw === "suspended" ? qsTr("Suspended") : raw === "running" ? qsTr("Running") : raw === "idle" ? qsTr("Idle") : textOf(raw)
     }
+    MockControlsDialog {
+        id: mockDialog
+        controller: observer.mockControls
+        card: window.card
+    }
     pageStack.initialPage: Kirigami.ScrollablePage {
         id: page
         title: qsTr("Device status")
@@ -58,9 +63,15 @@ Kirigami.ApplicationWindow {
                     spacing: 0
                     Kirigami.Heading { level: 1; text: qsTr("Essence STX"); font.bold: true; font.pointSize: 23 }
                     Controls.Label {
-                        text: observer.mock ? qsTr("Offline mock · Read-only") : qsTr("Live hardware · Read-only")
+                        text: observer.mock ? qsTr("Offline mock") : qsTr("Live hardware · Read-only")
                         color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.73))
                     }
+                }
+                Controls.Button {
+                    visible: observer.mock
+                    enabled: window.cards.length > 0
+                    text: qsTr("Mock controls…")
+                    onClicked: mockDialog.open()
                 }
                 Controls.ComboBox {
                     visible: window.cards.length > 1

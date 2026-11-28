@@ -18,6 +18,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--private-graph", action="store_true", help="exercise graph events on a new private server alongside read-only STX discovery")
+mode.add_argument("--mock-controls", action="store_true", help="exercise guarded controls through the mock window")
 mode.add_argument("--live", action="store_true", help="read the physical STX and compare with displayed values")
 args = parser.parse_args()
 binary = args.binary.resolve()
@@ -30,7 +31,7 @@ class Window:
         self.process = subprocess.Popen([binary, *options], start_new_session=True, env=env)
         self.app = None
 
-    def names(self):
+    def visible_nodes(self):
         if self.process.poll() is not None:
             raise RuntimeError(f"panel exited early: {self.process.returncode}")
         if self.app is None:
@@ -39,7 +40,6 @@ class Window:
                 if app and app.get_process_id() == self.process.pid:
                     self.app = app
                     break
-        names = set()
         stack = [self.app] if self.app else []
         while stack:
             node = stack.pop()
@@ -47,9 +47,21 @@ class Window:
                 continue
             state = node.get_state_set()
             if state.contains(Atspi.StateType.VISIBLE) and state.contains(Atspi.StateType.SHOWING):
-                names.add(node.get_name())
+                yield node
             stack.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
-        return names
+
+    def names(self):
+        return {node.get_name() for node in self.visible_nodes()}
+
+    def click(self, name):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for node in self.visible_nodes():
+                if node.get_name() == name and node.get_state_set().contains(Atspi.StateType.ENABLED):
+                    assert node.do_action(0), name
+                    return
+            time.sleep(0.025)
+        raise AssertionError(f"Button unavailable: {name}")
 
     def expect(self, *wanted, timeout=12, absent=()):
         start = time.monotonic()
@@ -79,7 +91,7 @@ def mock_test(directory):
     replace(json.dumps(baseline))
     window = Window(["--mock-file", file])
     try:
-        window.expect("Offline mock · Read-only", "Speakers", "Graph clock 48 kHz", "-41.5 dB")
+        window.expect("Offline mock", "Speakers", "Graph clock 48 kHz", "-41.5 dB")
         dev = baseline["devices"][0]
         controls = {c["name"]: c for c in dev["controls"]}
         controls["Analog Output"]["value"] = [1]
@@ -167,8 +179,77 @@ def private_graph_test():
             daemon.wait(timeout=5)
 
 
+def control_test(directory):
+    import dbus
+    fixture = directory / "mock.json"
+    original = (root / "tests/fixtures/stx.json").read_bytes()
+    fixture.write_bytes(original)
+    window = Window(["--mock-file", fixture])
+    try:
+        window.click("Mock controls…")
+        window.expect("Switch to Rear headphones", "Mute master")
+        bus = dbus.SessionBus()
+        endpoint = bus.get_object("org.xonarstudio.Studio.Mock", "/org/xonarstudio/Studio/Status")
+        get = dbus.Interface(endpoint, dbus.PROPERTIES_IFACE).Get
+
+        def card():
+            return json.loads(get("org.xonarstudio.Studio.Status1", "SnapshotJson"))["cards"][0]
+
+        window.click("Switch to Rear headphones")
+        window.expect("Applied.", "Select gain 32-64 ohms")
+        assert card()["output"] == "Headphones" and card()["session"]["routes"] == ["rear-headphones"]
+        window.click("Select gain 32-64 ohms")
+        window.expect("Applied. Master remains muted.", "Unmute master")
+        assert card()["gain"] == "32-64 ohms" and not card()["masterOn"]
+        window.click("Unmute master")
+        window.expect("Applied.", "Mute master")
+        assert card()["masterOn"]
+        window.click("Mute master")
+        window.expect("Master muted.", "Unmute master")
+        assert not card()["masterOn"]
+        window.click("Switch to Front headphones")
+        window.click("Cancel transition")
+        window.expect("Transition cancelled. Master remains muted.")
+        stopped = card()
+        time.sleep(0.4)
+        assert not stopped["masterOn"] and card() == stopped
+        assert fixture.read_bytes() == original
+        target = "Switch to Speakers" if stopped["output"] != "Speakers" else "Switch to Rear headphones"
+        window.click(target)
+        window.click("Close")
+        window.click("Mock controls…")
+        window.expect("Transition cancelled. Master remains muted.")
+        stopped = card()
+        assert not stopped["masterOn"]
+
+        # A different writer publishes a full replacement while the dialog is switching.
+        target = "Switch to Speakers" if stopped["output"] != "Speakers" else "Switch to Rear headphones"
+        window.click(target)
+        window.expect("Cancel transition")
+        report = json.loads(original)
+        mixer = {c["name"]: c for c in report["devices"][0]["controls"]}
+        mixer["Analog Output"]["value"] = [2]
+        mixer["Master Playback Switch"]["value"] = [False]
+        mixer["Master Playback Volume"]["value"] = [143, 151]
+        mixer["Master Playback Volume"]["db"]["current_cdb"] = [-5600, -5200]
+        temp = fixture.with_suffix(".next")
+        temp.write_text(json.dumps(report))
+        temp.replace(fixture)
+        window.expect("Transition stopped by an external change.", "Unmute master")
+        time.sleep(0.4)
+        assert card()["output"] == "FP Headphones" and card()["masterCdb"] == [-5600, -5200]
+        assert not card()["masterOn"]
+        print("PASS rendered mock controls, hardware and graph readback over D-Bus, explicit unmute, "
+              "cancel, fixture preservation and external change during switching")
+    finally:
+        window.close()
+
+
 if args.private_graph:
     private_graph_test()
+elif args.mock_controls:
+    with tempfile.TemporaryDirectory(prefix="xonar-guard-test-") as scratch:
+        control_test(Path(scratch))
 elif args.live:
     live_test()
 else:

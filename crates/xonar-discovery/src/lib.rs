@@ -1,6 +1,7 @@
 //! Snapshot-only interfaces used by the command line and by future UI clients.
 mod alsa;
 mod linux;
+pub mod mock_controls;
 pub mod routing;
 
 use anyhow::{Result, anyhow, bail};
