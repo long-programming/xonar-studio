@@ -14,9 +14,11 @@ The hardware and desktop readings have different units and owners. In the captur
 - Every five seconds the panel also checks sysfs/procfs values, refreshes handles and retries a disconnected monitor. A partial read exposes available data and an error. Device removal clears its readings. Default and mute states come from the graph when available.
 - `--mock` uses the bundled fixture entirely offline. `--mock-file PATH` follows a schema-v1 report, including atomic file replacement. The mock report must have complete kernel and routing sections. Missing or invalid mock data produces an explicit error and the observer retries as the file changes.
 
-The native executable contains the Rust status reader, Qt adapter and QML resources. Build with `cargo build --release --locked -p xonar-panel --features desktop`. The runtime uses Qt Quick, Qt Quick Controls, Qt Quick Layouts and Kirigami. The live backend also uses libasound, pw-dump and GNU timeout. Tested with Qt 6.10.2, Kirigami 6.24, PipeWire 1.6.2 and WirePlumber 0.5.13 on Kubuntu 26.04.1. The CLI can still build separately without Qt. [Qt QML application engine](https://doc.qt.io/qt-6/qqmlapplicationengine.html) · [PipeWire monitor mode](https://docs.pipewire.org/page_man_pw-dump_1.html) · [ALSA control API](https://www.alsa-project.org/alsa-doc/alsa-lib/group___control.html)
+The tray and session D-Bus interface follow the same observer while the window is open or hidden. [Tray usage and D-Bus API](desktop-integration.md)
 
-## Verification on 28 November 2026
+The native executable contains the Rust status reader, Qt adapter and QML resources. Build with `cargo build --release --locked -p xonar-panel --features desktop`. The runtime uses Qt Quick, Qt Quick Controls, Qt Quick Layouts, Kirigami, Qt Widgets, Qt D-Bus and KDE Frameworks 6 StatusNotifierItem. The live backend also uses libasound, pw-dump and GNU timeout. Tested with Qt 6.10.2, Kirigami 6.24, PipeWire 1.6.2 and WirePlumber 0.5.13 on Kubuntu 26.04.1. The CLI can still build separately without Qt. [Qt QML application engine](https://doc.qt.io/qt-6/qqmlapplicationengine.html) · [PipeWire monitor mode](https://docs.pipewire.org/page_man_pw-dump_1.html) · [ALSA control API](https://www.alsa-project.org/alsa-doc/alsa-lib/group___control.html)
+
+## Initial panel verification on 28 November 2026
 
 | Check | Evidence |
 |---|---|

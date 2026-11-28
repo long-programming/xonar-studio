@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   offline-backend:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       RUSTUP_TOOLCHAIN: 1.100.1
     steps:
@@ -12,7 +12,9 @@ jobs:
       - name: Prepare hosted runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev pkg-config qt6-base-dev qt6-declarative-dev
+          sudo apt-get install -y libasound2-dev pkg-config qt6-base-dev qt6-declarative-dev \
+            libkf6statusnotifieritem-dev qml6-module-org-kde-kirigami qml6-module-qtqml-workerscript \
+            dbus-daemon python3-dbus python3-gi xvfb xauth x11-utils
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
@@ -22,3 +24,8 @@ jobs:
       - run: target/release/xonarctl report --mock --json > /dev/null
       - run: cargo build --release --frozen -p xonar-panel --features desktop
       - run: target/release/xonar-studio --snapshot --mock > /dev/null
+      - name: Exercise the native tray and session API with the offline backend
+        env:
+          QT_QPA_PLATFORM: xcb
+          QT_QUICK_BACKEND: software
+        run: xvfb-run -a scripts/verify-desktop.py target/release/xonar-studio --isolated

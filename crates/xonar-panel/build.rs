@@ -1,4 +1,8 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn main() {
     println!("cargo:rerun-if-changed=qt");
@@ -16,7 +20,49 @@ fn main() {
         .pic(true)
         .include("qt")
         .include(&out);
-    let libs = ["Qt6Quick", "Qt6Qml", "Qt6Gui", "Qt6Core", "alsa"];
+    // KDE Frameworks installs this header below its prefix and ships a CMake
+    // target, without a pkg-config module. Support separate Qt/KF installations.
+    println!("cargo:rerun-if-env-changed=CMAKE_PREFIX_PATH");
+    let qt_prefix =
+        PathBuf::from(pkg_config::get_variable("Qt6Core", "prefix").expect("Qt 6 prefix"));
+    let qt_libdir =
+        PathBuf::from(pkg_config::get_variable("Qt6Core", "libdir").expect("Qt 6 libdir"));
+    let prefixes = env::var_os("CMAKE_PREFIX_PATH").unwrap_or_default();
+    let include = Path::new("include/KF6/KStatusNotifierItem");
+    let kde_prefix = env::split_paths(&prefixes)
+        .filter(|p| !p.as_os_str().is_empty())
+        .chain([
+            qt_prefix.clone(),
+            PathBuf::from("/usr/local"),
+            PathBuf::from("/usr"),
+        ])
+        .find(|p| p.join(include).join("KStatusNotifierItem").is_file())
+        .expect(
+            "KDE Frameworks 6 StatusNotifierItem development files (libkf6statusnotifieritem-dev)",
+        );
+    build.include(kde_prefix.join(include));
+    // Debian uses lib/<multiarch>, other installations commonly use lib or lib64.
+    for subdir in qt_libdir
+        .strip_prefix(&qt_prefix)
+        .ok()
+        .into_iter()
+        .chain([Path::new("lib"), Path::new("lib64")])
+    {
+        let lib = kde_prefix.join(subdir);
+        if lib.join("libKF6StatusNotifierItem.so").is_file() {
+            println!("cargo:rustc-link-search=native={}", lib.display());
+            break;
+        }
+    }
+    let libs = [
+        "Qt6Quick",
+        "Qt6Qml",
+        "Qt6Widgets",
+        "Qt6DBus",
+        "Qt6Gui",
+        "Qt6Core",
+        "alsa",
+    ];
     for lib in libs {
         let package = pkg_config::Config::new()
             .cargo_metadata(false)
@@ -26,6 +72,7 @@ fn main() {
     }
     for (tool, args) in [
         ("moc", vec!["qt/Observer.h", "-o", "moc_Observer.cpp"]),
+        ("moc", vec!["qt/Desktop.h", "-o", "moc_Desktop.cpp"]),
         (
             "rcc",
             vec!["-name", "panel", "qt/panel.qrc", "-o", "qrc_panel.cpp"],
@@ -42,10 +89,13 @@ fn main() {
     }
     build
         .file("qt/Observer.cpp")
+        .file("qt/Desktop.cpp")
+        .file(out.join("moc_Desktop.cpp"))
         .file("qt/main.cpp")
         .file(out.join("moc_Observer.cpp"))
         .file(out.join("qrc_panel.cpp"))
         .compile("xonar_qt");
+    println!("cargo:rustc-link-lib=KF6StatusNotifierItem");
     for lib in libs {
         pkg_config::probe_library(lib).unwrap();
     }

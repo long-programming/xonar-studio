@@ -1,15 +1,17 @@
+#include "Desktop.h"
 #include "Observer.h"
+#include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
-#include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <memory>
 
 static void initResources() { Q_INIT_RESOURCE(panel); }
 
 extern "C" int panel_run(int argc, char **argv) {
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setApplicationName("xonar-studio");
     app.setApplicationDisplayName("Xonar Studio");
     app.setApplicationVersion("0.1.0");
@@ -28,10 +30,22 @@ extern "C" int panel_run(int argc, char **argv) {
     const auto file = parser.value("mock-file");
     if (parser.isSet("mock-file") && file.isEmpty()) parser.showHelp(2);
     Observer observer(parser.isSet("mock") || !file.isEmpty(), file.isEmpty() ? QString{} : QFileInfo(file).absoluteFilePath());
+    auto bus = QDBusConnection::sessionBus();
+    QObject endpoint;
+    if (bus.isConnected()) {
+        if (!exportStatus(endpoint, observer, bus)) return 1;
+    } else {
+        qWarning() << "Session bus unavailable; opening the standalone status window.";
+    }
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("observer", &observer);
     initResources();
     engine.load(QUrl("qrc:/panel/Main.qml"));
     if (engine.rootObjects().isEmpty()) return 1;
+    auto *window = qobject_cast<QWindow *>(engine.rootObjects().first());
+    if (!window) return 1;
+    std::unique_ptr<PanelTray> tray;
+    if (bus.isConnected()) tray = std::make_unique<PanelTray>(observer, *window, bus);
+    QObject::connect(&app, &QGuiApplication::lastWindowClosed, &app, &QCoreApplication::quit);
     return app.exec();
 }
