@@ -1,6 +1,6 @@
 # Build and test record
 
-Validated locally on chupacabra, 28 November 2026. The release executable is an x86-64 GNU/Linux PIE dynamically linked to the system libasound. Rebuilding from source is the portable entry point for other distributions.
+This record covers the initial CLI release. The [native panel test record](status-panel.md) covers the subsequent GUI release. Both were validated locally on chupacabra on 28 November 2026. The release executable is an x86-64 GNU/Linux PIE dynamically linked to the system libasound. Rebuilding from source is the portable entry point for other distributions.
 
 ## Build recipe
 

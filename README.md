@@ -1,8 +1,21 @@
 # Xonar Studio
 
-Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence STX. This release provides **xonarctl**, a read-only diagnostic CLI tested on the physical STX under KDE Plasma 6. It discovers the card and loaded driver, enumerates every ALSA control, and reports the desktop audio graph. Qt/Kirigami controls, DSP and writable profiles are on the [roadmap](docs/roadmap.md).
+Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence STX. The native **Kirigami status panel** follows the STX hardware and KDE audio session. The read-only **xonarctl** CLI provides a complete control inventory and audio graph report. Both run on the original STX without administrator privileges. Writable controls, DSP and profiles are on the [roadmap](docs/roadmap.md).
 
-## Run
+## Open the status panel
+
+On a Plasma 6 desktop with Kirigami, Qt Quick Controls and `pw-dump` available, run `xonar-studio` for live status or `xonar-studio --mock` for the offline panel. The standalone executable delivered for chupacabra includes its QML resources and status reader.
+
+To build from this checkout, use the Qt 6 base and declarative development packages (including moc and rcc), libasound2-dev, pkg-config, Rust and a C++17 compiler.
+
+```sh
+cargo build --release --locked -p xonar-panel --features desktop
+./target/release/xonar-studio
+```
+
+[Panel behavior and GUI tests](docs/status-panel.md) · [Live panel screenshot](docs/images/status-panel.png)
+
+## Run the diagnostic CLI
 
 From the repository root, with Rust/Cargo, a C build toolchain, pkg-config and libasound development files available. On Kubuntu the latter package is libasound2-dev. Routing needs pw-dump (pipewire-bin) and GNU timeout (coreutils) in the desktop session. The hardware verifier also uses alsa-utils and Python 3. Ordinary diagnostics run under the logged-in user.
 

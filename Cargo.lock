@@ -154,6 +154,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "xonar-panel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc",
+ "pkg-config",
+ "serde_json",
+ "xonar-discovery",
+]
+
+[[package]]
 name = "xonarctl"
 version = "0.1.0"
 dependencies = [

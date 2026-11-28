@@ -1,0 +1,204 @@
+#include "Observer.h"
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSocketNotifier>
+#include <alsa/asoundlib.h>
+extern "C" {
+#include <alsa/control_plugin.h>
+}
+#include <cerrno>
+#include <memory>
+#include <csignal>
+#include <sys/prctl.h>
+#include <unistd.h>
+
+// A hardware-plugin open avoids ALSA config expansion opening another descriptor.
+class AlsaWatch final : public QObject {
+public:
+    static AlsaWatch *open(int index, const QString &expectedId, Observer *parent,
+                           const std::function<void()> &notify) {
+        auto self = std::make_unique<AlsaWatch>();
+        if (snd_ctl_hw_open(&self->ctl, "hw", index, SND_CTL_READONLY | SND_CTL_NONBLOCK) < 0)
+            return nullptr;
+        snd_ctl_card_info_t *info;
+        snd_ctl_card_info_alloca(&info);
+        if (snd_ctl_card_info(self->ctl, info) < 0 || expectedId != QString::fromLatin1(snd_ctl_card_info_get_id(info)))
+            return nullptr;
+        pollfd fd{};
+        if (snd_ctl_subscribe_events(self->ctl, 1) < 0 || snd_ctl_poll_descriptors(self->ctl, &fd, 1) != 1)
+            return nullptr;
+        self->notifier = new QSocketNotifier(fd.fd, QSocketNotifier::Read, self.get());
+        auto *watch = self.get();
+        connect(self->notifier, &QSocketNotifier::activated, self.get(), [watch, notify] {
+            snd_ctl_event_t *event;
+            snd_ctl_event_alloca(&event);
+            // A bounded drain returns to Qt even during a control-event storm.
+            for (int i = 0; i < 128; ++i) {
+                const int rc = snd_ctl_read(watch->ctl, event);
+                if (rc == -EAGAIN || rc == 0) break;
+                if (rc < 0) { watch->notifier->setEnabled(false); break; }
+            }
+            notify();
+        });
+        self->setParent(parent);
+        return self.release();
+    }
+    ~AlsaWatch() override {
+        delete notifier;
+        if (ctl) snd_ctl_close(ctl);
+    }
+    bool usable() const { return notifier && notifier->isEnabled(); }
+private:
+    snd_ctl_t *ctl = nullptr;
+    QSocketNotifier *notifier = nullptr;
+};
+
+Observer::Observer(bool mockMode, const QString &fixture)
+    : m_mock(mockMode), m_fixture(fixture)
+{
+    // If the desktop forcibly closes the app, its observers must go away too.
+    const pid_t owner = getpid();
+    const auto endWithParent = [owner] {
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != owner) _exit(1);
+    };
+    m_monitor.setChildProcessModifier(endWithParent);
+    m_query.setChildProcessModifier(endWithParent);
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(180);
+    connect(&m_debounce, &QTimer::timeout, this, &Observer::collect);
+    connect(&m_query, &QProcess::finished, this, &Observer::delivered);
+    connect(&m_query, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) failure(m_query.errorString());
+    });
+    connect(&m_files, &QFileSystemWatcher::fileChanged, this, [this] { invalidate(); });
+    connect(&m_files, &QFileSystemWatcher::directoryChanged, this, [this] { invalidate(); });
+    if (!m_fixture.isEmpty()) m_files.addPath(QFileInfo(m_fixture).absolutePath());
+    connect(&m_monitor, &QProcess::readyReadStandardOutput, this, &Observer::readMonitor);
+    m_monitor.setStandardErrorFile(QProcess::nullDevice());
+    connect(&m_monitor, &QProcess::finished, this, [this] {
+        m_graphObjects.clear();
+        m_batch.clear();
+        invalidate();
+    });
+    // Reconcile procfs/sysfs-only changes and recover lost handles or session restarts.
+    m_reconcile.setInterval(5000);
+    connect(&m_reconcile, &QTimer::timeout, this, [this] { startMonitor(); invalidate(); });
+    if (!m_mock || !m_fixture.isEmpty()) m_reconcile.start();
+    startMonitor();
+    collect();
+}
+
+Observer::~Observer() {
+    m_reconcile.stop();
+    m_debounce.stop();
+    m_monitor.disconnect(this);
+    m_query.disconnect(this);
+    if (m_monitor.state() != QProcess::NotRunning) {
+        m_monitor.kill();
+        m_monitor.waitForFinished(1500);
+    }
+    if (m_query.state() != QProcess::NotRunning && !m_query.waitForFinished(7500)) {
+        m_query.kill();
+        m_query.waitForFinished(1500);
+    }
+}
+
+void Observer::startMonitor() {
+    if (!m_mock && m_monitor.state() == QProcess::NotRunning) {
+        m_batch.clear();
+        m_graphObjects.clear();
+        m_monitor.start("pw-dump", {"-m", "-N", "-i", "2"});
+    }
+}
+
+void Observer::readMonitor() {
+    // pw-dump's explicitly indented stream has one root array per notification.
+    // A top-level closing bracket is alone at column zero. JSON strings are escaped.
+    while (m_monitor.canReadLine()) {
+        auto line = m_monitor.readLine();
+        m_batch += line;
+        if (m_batch.size() > 16 * 1024 * 1024) { m_batch.clear(); m_monitor.kill(); return; }
+        if (line != "]\n" && line != "]\r\n") continue;
+        const auto doc = QJsonDocument::fromJson(m_batch);
+        m_batch.clear();
+        if (!doc.isArray()) { invalidate(); continue; }
+        bool dirty = false;
+        for (const auto &value : doc.array()) {
+            const auto o = value.toObject();
+            const int id = o["id"].toInt(-1);
+            if (id < 0) continue;
+            if (o.contains("info") && o["info"].isNull()) {
+                dirty |= m_graphObjects.remove(id);
+                continue;
+            }
+            const auto type = o["type"].toString().section(':', -1);
+            const auto props = o["info"].toObject()["props"].toObject();
+            // Snapshot workers also create PipeWire clients. Ignore those clients
+            // and their removals, or every observation causes another observation.
+            const bool relevant = type == "Device" || type == "Node" || type == "Metadata" ||
+                type == "Link" || (type == "Client" && props["application.name"] == "WirePlumber");
+            if (relevant) m_graphObjects.insert(id);
+            dirty |= m_graphObjects.contains(id);
+        }
+        if (dirty) invalidate();
+    }
+}
+
+void Observer::invalidate() {
+    if (m_query.state() != QProcess::NotRunning) { m_again = true; return; }
+    if (!m_debounce.isActive()) m_debounce.start();
+}
+
+void Observer::collect() {
+    if (m_query.state() != QProcess::NotRunning) { m_again = true; return; }
+    QStringList args{"--snapshot"};
+    if (!m_fixture.isEmpty()) {
+        if (!m_files.files().contains(m_fixture) && QFileInfo::exists(m_fixture)) m_files.addPath(m_fixture);
+        args << "--mock-file" << m_fixture;
+    } else if (m_mock) args << "--mock";
+    m_query.start(QCoreApplication::applicationFilePath(), args);
+}
+
+void Observer::delivered(int code, QProcess::ExitStatus status) {
+    const auto doc = QJsonDocument::fromJson(m_query.readAllStandardOutput());
+    const auto error = QString::fromUtf8(m_query.readAllStandardError()).trimmed();
+    if (code == 0 && status == QProcess::NormalExit && doc.isObject() && doc.object()["cards"].isArray()) {
+        const auto data = doc.object().toVariantMap();
+        if (!m_mock) syncWatches(data.value("cards").toList());
+        publish(data);
+    } else {
+        failure(error.isEmpty() ? tr("Could not read the status snapshot.") : error);
+    }
+    if (m_again) { m_again = false; invalidate(); }
+}
+
+void Observer::syncWatches(const QVariantList &cards) {
+    QSet<QString> present;
+    for (const auto &v : cards) {
+        const auto card = v.toMap();
+        const auto id = card.value("id").toString();
+        const auto index = card.value("index").toInt();
+        const auto key = QString("%1/%2/%3").arg(card.value("slot").toString(), id).arg(index);
+        present.insert(key);
+        auto *watch = m_watches.value(key);
+        if (watch && watch->usable()) continue;
+        delete m_watches.take(key);
+        if (auto *w = AlsaWatch::open(index, id, this, [this] { invalidate(); }))
+            m_watches.insert(key, w);
+    }
+    for (const auto &key : m_watches.keys()) {
+        if (!present.contains(key)) delete m_watches.take(key);
+    }
+}
+
+void Observer::failure(const QString &message) {
+    publish({{"mock",m_mock},{"cards",QVariantList{}},{"errors",QStringList{message}}});
+}
+
+void Observer::publish(const QVariantMap &data) {
+    if (m_snapshot == data) return;
+    m_snapshot = data;
+    emit changed();
+}

@@ -1,0 +1,43 @@
+#pragma once
+#include <QFileSystemWatcher>
+#include <QJsonObject>
+#include <QMap>
+#include <QObject>
+#include <QProcess>
+#include <QSet>
+#include <QTimer>
+#include <QVariantMap>
+
+class AlsaWatch;
+class Observer final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap snapshot READ snapshot NOTIFY changed FINAL)
+    Q_PROPERTY(bool mock READ mock CONSTANT FINAL)
+public:
+    Observer(bool mockMode, const QString &fixture);
+    ~Observer() override;
+    QVariantMap snapshot() const { return m_snapshot; }
+    bool mock() const { return m_mock; }
+signals:
+    void changed();
+private:
+    void invalidate();
+    void collect();
+    void delivered(int code, QProcess::ExitStatus status);
+    void publish(const QVariantMap &data);
+    void failure(const QString &message);
+    void startMonitor();
+    void readMonitor();
+    void syncWatches(const QVariantList &cards);
+
+    const bool m_mock;
+    const QString m_fixture;
+    QVariantMap m_snapshot;
+    QProcess m_query, m_monitor;
+    QTimer m_debounce, m_reconcile;
+    QFileSystemWatcher m_files;
+    QSet<int> m_graphObjects;
+    QByteArray m_batch;
+    bool m_again = false;
+    QMap<QString, AlsaWatch *> m_watches;
+};

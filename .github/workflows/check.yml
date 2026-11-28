@@ -12,11 +12,13 @@ jobs:
       - name: Prepare hosted runner
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev pkg-config
+          sudo apt-get install -y libasound2-dev pkg-config qt6-base-dev qt6-declarative-dev
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --frozen -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features xonar-panel/desktop --frozen -- -D warnings
       - run: cargo test --workspace --frozen
       - run: scripts/build-release.sh --offline
       - run: target/release/xonarctl report --mock --json > /dev/null
+      - run: cargo build --release --frozen -p xonar-panel --features desktop
+      - run: target/release/xonar-studio --snapshot --mock > /dev/null

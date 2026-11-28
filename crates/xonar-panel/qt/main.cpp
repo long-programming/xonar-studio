@@ -1,0 +1,37 @@
+#include "Observer.h"
+#include <QCommandLineParser>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+
+static void initResources() { Q_INIT_RESOURCE(panel); }
+
+extern "C" int panel_run(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("xonar-studio");
+    app.setApplicationDisplayName("Xonar Studio");
+    app.setApplicationVersion("0.1.0");
+    QIcon::setFallbackThemeName("breeze");
+    if (QIcon::themeName().isEmpty()) QIcon::setThemeName("breeze");
+    app.setWindowIcon(QIcon::fromTheme("audio-card"));
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Read-only Essence STX status for KDE Plasma");
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addOption({"mock", "Display the built-in offline STX fixture."});
+    parser.addOption({"mock-file", "Follow a schema-v1 mock report on disk.", "path"});
+    parser.process(app);
+    if (!parser.positionalArguments().isEmpty() || (parser.isSet("mock") && parser.isSet("mock-file")))
+        parser.showHelp(2);
+    const auto file = parser.value("mock-file");
+    if (parser.isSet("mock-file") && file.isEmpty()) parser.showHelp(2);
+    Observer observer(parser.isSet("mock") || !file.isEmpty(), file.isEmpty() ? QString{} : QFileInfo(file).absoluteFilePath());
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("observer", &observer);
+    initResources();
+    engine.load(QUrl("qrc:/panel/Main.qml"));
+    if (engine.rootObjects().isEmpty()) return 1;
+    return app.exec();
+}

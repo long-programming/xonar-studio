@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/xonar-discovery", "crates/xonar-cli"]
+members = ["crates/xonar-discovery", "crates/xonar-cli", "crates/xonar-panel"]
 resolver = "3"
 
 [workspace.package]
