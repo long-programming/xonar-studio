@@ -17,6 +17,9 @@ use xonar_discovery::{
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Command {
     Refresh,
+    Library {
+        action: crate::profile_files::Action,
+    },
     Request {
         revision: u64,
         generation: u64,
@@ -33,6 +36,7 @@ enum Command {
 }
 
 struct Session {
+    files: crate::profile_files::Files,
     fixture: Option<PathBuf>,
     input: Option<Result<Vec<u8>, String>>,
     device: Option<GuardedMock>,
@@ -65,7 +69,12 @@ impl Session {
         self.device = match parsed {
             Ok(mock) => {
                 self.error.clear();
-                Some(GuardedMock::new(mock))
+                if let Some(mut previous) = self.device.take() {
+                    previous.replace_observation(mock);
+                    Some(previous)
+                } else {
+                    Some(GuardedMock::new(mock))
+                }
             }
             Err(error) => {
                 self.error = error;
@@ -86,11 +95,15 @@ impl Session {
 
     fn handle(&mut self, command: Command) -> Result<()> {
         self.refresh();
+        if let Command::Library { action } = command {
+            self.message = self.files.handle(action)?.into();
+            return Ok(());
+        }
         let Some(device) = &mut self.device else {
             return Ok(());
         };
         let message = match command {
-            Command::Refresh => return Ok(()),
+            Command::Library { .. } | Command::Refresh => return Ok(()),
             Command::Step { revision } => {
                 if revision != self.revision || device.phase().is_none() {
                     return Ok(());
@@ -140,12 +153,13 @@ impl Session {
             json!({"mock":true,"cards":[],"errors":[self.error]})
         };
         json!({"revision": self.revision, "generation":self.generation, "phase":self.device.as_ref().and_then(|d| d.phase()), "message":self.message,
-            "choices":choices, "snapshot": snapshot})
+            "profiles": self.files.profiles, "openedProfile": self.files.opened, "openedSaved": self.files.opened_saved, "choices":choices, "snapshot": snapshot})
     }
 }
 
 pub fn run(path: Option<&Path>) -> Result<()> {
     let mut session = Session {
+        files: Default::default(),
         fixture: path.map(Path::to_owned),
         input: None,
         device: None,
@@ -166,6 +180,7 @@ pub fn run(path: Option<&Path>) -> Result<()> {
     loop {
         writeln!(stdout, "{}", session.view())?;
         stdout.flush()?;
+        session.files.opened = None;
         let Some(line) = lines.next().transpose()? else {
             return Ok(());
         };

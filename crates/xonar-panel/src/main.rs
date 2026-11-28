@@ -1,4 +1,5 @@
 mod mock_worker;
+mod profile_files;
 use std::{
     ffi::{CString, c_char},
     os::unix::ffi::OsStrExt,

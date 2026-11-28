@@ -18,6 +18,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--private-graph", action="store_true", help="exercise graph events on a new private server alongside read-only STX discovery")
+mode.add_argument("--profiles", action="store_true", help="exercise the profile library and native file pickers offline")
 mode.add_argument("--mock-controls", action="store_true", help="exercise guarded controls through the mock window")
 mode.add_argument("--live", action="store_true", help="read the physical STX and compare with displayed values")
 args = parser.parse_args()
@@ -308,8 +309,98 @@ def control_test(directory):
         window.close()
 
 
+def profile_test(directory):
+    import dbus
+    fixture = directory / "input.json"
+    original = (root / "tests/fixtures/stx.json").read_bytes()
+    fixture.write_bytes(original)
+    data = directory / "data"
+    sample = root / "examples/hd598-mock.json"
+    draft = json.loads(sample.read_text())
+    export = directory / "exported.json"
+    window = Window(["--mock-file", fixture], env={**os.environ, "XDG_DATA_HOME": str(data)})
+    try:
+        window.click("Mock controls…")
+        window.click("Profiles and limits…")
+        window.expect("Headphone profiles", "Apply limits only", "Profile library opened.")
+        assert not data.joinpath("xonar-studio").exists()
+        bus = dbus.SessionBus()
+        endpoint = bus.get_object("org.xonarstudio.Studio.Mock", "/org/xonarstudio/Studio/Status")
+        get = dbus.Interface(endpoint, dbus.PROPERTIES_IFACE).Get
+
+        def card():
+            return json.loads(get("org.xonarstudio.Studio.Status1", "SnapshotJson"))["cards"][0]
+
+        def choose(button, path, accept):
+            window.click(button)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                fields = [n for n in window.visible_nodes() if n.get_name().lower().strip(": ") == "file name"
+                          and n.get_state_set().contains(Atspi.StateType.EDITABLE)]
+                if fields:
+                    assert fields[0].set_text_contents(str(path))
+                    break
+                time.sleep(0.05)
+            else:
+                raise AssertionError(f"File name field unavailable: {sorted(window.names())}")
+            window.click(accept)
+
+        baseline = card()
+        choose("Import…", sample, "Open")
+        window.expect("Imported for review.")
+        assert card() == baseline and not (data / "xonar-studio").exists()
+        for label, key in [("Speaker limit", "speakers"), ("Rear headphone limit", "rear_headphones"),
+                           ("Front headphone limit", "front_headphones")]:
+            control = next(n for n in window.visible_nodes() if n.get_name() == label)
+            actions = [control.get_action_name(i).lower() for i in range(control.get_n_actions())]
+            assert control.do_action(actions.index("decrease"))
+            draft["limits_cdb"][key] -= 50
+            assert control.get_current_value() == draft["limits_cdb"][key]
+        window.click("Save profile")
+        window.expect("Profile saved.")
+        library = data / "xonar-studio/headphone-profiles.json"
+        assert json.loads(library.read_text())["profiles"] == [draft]
+        choose("Export…", export, "Save")
+        window.expect("Profile exported.")
+        assert json.loads(export.read_text()) == draft and card() == baseline
+        window.click("Apply profile")
+        window.expect("Applied. Master remains muted.", absent=("Cancel change",))
+        observed = card()
+        assert observed["output"] == draft["output"] and observed["gain"] == draft["gain"]
+        assert not observed["masterOn"] and observed["masterCdb"] == [-5050, -5050]
+        window.expect("Profile " + draft["name"] + " · Current route limit -50.5 dB")
+        window.click("Apply profile")
+        window.click("Cancel change")
+        window.expect("Transition cancelled. Master remains muted.")
+        assert not card()["masterOn"]
+        window.click("Apply limits only")
+        window.expect("Applied. Master remains muted.", absent=("Cancel change",))
+        window.click("Remove…")
+        window.expect("Remove saved profile?")
+        window.click("Yes")
+        window.expect("Profile removed from library.")
+        assert json.loads(library.read_text())["profiles"] == []
+        assert fixture.read_bytes() == original
+        report = json.loads(original)
+        ctl = next(c for c in report["devices"][0]["controls"] if c["name"] == "DAC Filter Playback Enum")
+        ctl["value"] = [1]
+        temp = fixture.with_suffix(".next")
+        temp.write_text(json.dumps(report))
+        temp.replace(fixture)
+        window.expect("Mock source changed. Reopen profiles to apply to the current card.")
+        assert all(not n.get_state_set().contains(Atspi.StateType.ENABLED) for n in window.visible_nodes()
+                   if n.get_name() in ("Apply profile", "Apply limits only"))
+        print("PASS native import/export, saved library, read-only preview, profile and limits application, "
+              "interruption, deletion and stale editor on external change")
+    finally:
+        window.close()
+
+
 if args.private_graph:
     private_graph_test()
+elif args.profiles:
+    with tempfile.TemporaryDirectory(prefix="xonar-profile-ui-") as scratch:
+        profile_test(Path(scratch))
 elif args.mock_controls:
     with tempfile.TemporaryDirectory(prefix="xonar-guard-test-") as scratch:
         control_test(Path(scratch))

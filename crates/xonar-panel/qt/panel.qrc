@@ -1,1 +1,1 @@
-<RCC><qresource prefix="/panel"><file>Main.qml</file><file>MockControlsDialog.qml</file><file>Reading.qml</file><file>Section.qml</file></qresource></RCC>
+<RCC><qresource prefix="/panel"><file>Main.qml</file><file>MockControlsDialog.qml</file><file>ProfileDialog.qml</file><file>Reading.qml</file><file>Section.qml</file></qresource></RCC>

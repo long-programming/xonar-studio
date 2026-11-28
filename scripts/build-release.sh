@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export CARGO_INCREMENTAL=0
-export SOURCE_DATE_EPOCH=0
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
 cargo_registry=${CARGO_HOME:-"$HOME/.cargo"}/registry/src
 # Cargo's encoded format also handles checkout and registry paths containing spaces.
 sep=$(printf '\037')

@@ -14,7 +14,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config qt6-base-dev qt6-declarative-dev \
             libkf6statusnotifieritem-dev qml6-module-org-kde-kirigami qml6-module-qtqml-workerscript \
-            dbus-daemon python3-dbus python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils
+            dpkg-dev desktop-file-utils dbus-daemon python3-dbus python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
@@ -37,3 +37,18 @@ jobs:
           QT_QUICK_BACKEND: software
           QT_LINUX_ACCESSIBILITY_ALWAYS_ON: 1
         run: xvfb-run -a dbus-run-session -- scripts/verify-panel.py target/release/xonar-studio --mock-controls
+      - name: Exercise versioned headphone profiles and native import/export
+        env:
+          QT_QPA_PLATFORM: xcb
+          QT_QUICK_BACKEND: software
+          QT_QPA_PLATFORMTHEME: generic
+          QT_NO_XDG_DESKTOP_PORTAL: 1
+          QT_LINUX_ACCESSIBILITY_ALWAYS_ON: 1
+        run: xvfb-run -a dbus-run-session -- scripts/verify-panel.py target/release/xonar-studio --profiles
+      - name: Stage the first-release package and smoke-test its offline entry points
+        run: |
+          scripts/package-deb.sh "$RUNNER_TEMP/packages"
+          dpkg-deb -x "$RUNNER_TEMP"/packages/*.deb "$RUNNER_TEMP/staged"
+          desktop-file-validate "$RUNNER_TEMP/staged/usr/share/applications/org.xonarstudio.Studio.desktop"
+          "$RUNNER_TEMP/staged/usr/bin/xonarctl" report --mock --json > /dev/null
+          "$RUNNER_TEMP/staged/usr/bin/xonar-studio" --snapshot --mock > /dev/null

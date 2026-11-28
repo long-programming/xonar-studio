@@ -1,4 +1,5 @@
 //! Guarded writes to a private, in-memory mock report. Linux has no write implementation.
+use crate::profiles::{Limits, Profile};
 use crate::stx_settings::{FILTERS, Setting, element, observed_settings};
 use crate::{Control, Domain, ElementInfo, Inventory, Mock};
 use anyhow::{Context, Result, ensure};
@@ -25,6 +26,8 @@ const RAMP_STEP: i64 = 12;
 #[serde(tag = "kind", content = "value", rename_all = "lowercase")]
 pub enum Request {
     Output(String),
+    Profile(Profile),
+    Limits(Limits),
     Gain(String),
     Mute(bool),
     Setting { control: Setting, value: Value },
@@ -148,10 +151,18 @@ struct Transaction {
     graph: GraphRoute,
     settings: BTreeMap<Setting, i64>,
     change: Option<(Setting, i64)>,
+    policy: Option<Policy>,
     phase: Phase,
 }
 
+#[derive(Default, Clone)]
+struct Policy {
+    limits: Limits,
+    profile: Option<String>,
+}
+
 pub struct GuardedMock {
+    policies: BTreeMap<usize, Policy>,
     backend: Mock,
     pending: Option<Transaction>,
 }
@@ -159,9 +170,32 @@ pub struct GuardedMock {
 impl GuardedMock {
     pub fn new(backend: Mock) -> Self {
         Self {
+            policies: BTreeMap::new(),
             backend,
             pending: None,
         }
+    }
+    // External reports own the observed mixer state. Carry only committed limits for
+    // identities that are unambiguous in both immediately adjacent reports.
+    pub fn replace_observation(&mut self, backend: Mock) {
+        let mut next = Self::new(backend);
+        for (&index, policy) in &self.policies {
+            let card = &self.backend.0.devices[index].card;
+            if let Some(slot) = card.pci_slot.as_deref() {
+                if let (Ok(old), Ok(new)) = (self.card(slot, &card.id), next.card(slot, &card.id)) {
+                    if old == index {
+                        next.policies.insert(
+                            new,
+                            Policy {
+                                limits: policy.limits,
+                                profile: None,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        *self = next;
     }
     pub fn backend(&self) -> &Mock {
         &self.backend
@@ -290,12 +324,17 @@ impl GuardedMock {
                 "toggle":writable(switch), "level":writable(level)
             })
         };
-        Ok(json!({"outputs":outputs,"canUnmute":can_unmute,
+        let policy = self.policies.get(&index).cloned().unwrap_or_default();
+        Ok(
+            json!({"limitsCdb":policy.limits,"activeProfile":policy.profile,
+            "effectiveLimitCdb":policy.limits.for_output(state.output).min(cdb(ceiling(state.output, state.gain))),
+            "outputs":outputs,"canUnmute":can_unmute,
             "bands":if state.output == 0 || !can_unmute { &[][..] } else { &BANDS[..] },
             "filters":if writable(Setting::Filter) { &FILTERS[..] } else { &[][..] },
             "deemphasis":writable(Setting::Deemphasis),
             "monitors":{"analog":monitor(Setting::AnalogMonitor,Setting::AnalogMonitorLevel),
-                        "digital":monitor(Setting::DigitalMonitor,Setting::DigitalMonitorLevel)}}))
+                        "digital":monitor(Setting::DigitalMonitor,Setting::DigitalMonitorLevel)}}),
+        )
     }
 
     pub fn cancel(&mut self) -> &'static str {
@@ -326,14 +365,42 @@ impl GuardedMock {
         let settings = observed_settings(controls);
         let mut change = None;
         let mut dest = state;
+        let committed = self.policies.get(&index).cloned().unwrap_or_default();
+        let mut next_policy = None;
+        let already_bounded = state.levels.iter().all(|v| {
+            cdb(*v)
+                <= committed
+                    .limits
+                    .for_output(state.output)
+                    .min(cdb(ceiling(state.output, state.gain)))
+        });
 
         let phase = match request {
+            Request::Profile(profile) => {
+                profile.validate()?;
+                dest.output = OUTPUTS.iter().position(|v| *v == profile.output).unwrap();
+                dest.gain = BANDS.iter().position(|v| *v == profile.gain).unwrap();
+                dest.on = false;
+                next_policy = Some(Policy {
+                    limits: profile.limits_cdb,
+                    profile: Some(profile.name),
+                });
+                Phase::Attenuate
+            }
+            Request::Limits(limits) => {
+                limits.validate()?;
+                next_policy = Some(Policy {
+                    limits,
+                    profile: None,
+                });
+                Phase::Attenuate
+            }
             Request::Output(label) => {
                 dest.output = OUTPUTS
                     .iter()
                     .position(|v| *v == label)
                     .context("Unknown analog output")?;
-                if dest.output == state.output {
+                if dest.output == state.output && already_bounded {
                     self.route(slot, state.output, dest.output)?;
                     return Ok("Output already selected.");
                 }
@@ -348,7 +415,7 @@ impl GuardedMock {
                     .iter()
                     .position(|v| *v == label)
                     .context("Unknown headphone gain band")?;
-                if dest.gain == state.gain {
+                if dest.gain == state.gain && already_bounded {
                     return Ok("Gain already selected.");
                 }
                 if dest.gain > state.gain {
@@ -359,7 +426,7 @@ impl GuardedMock {
             Request::Setting { control, value } => {
                 let (_, old) = control.read(controls, true)?;
                 let target = control.target(&value)?;
-                if old == target {
+                if old == target && already_bounded {
                     return Ok("Setting already selected.");
                 }
                 if control.explicit_unmute(old, target, &settings)? {
@@ -369,7 +436,7 @@ impl GuardedMock {
                 Phase::Attenuate
             }
             Request::Mute(false) => {
-                if state.on {
+                if state.on && already_bounded {
                     return Ok("Master already unmuted.");
                 }
                 dest.on = true;
@@ -378,7 +445,12 @@ impl GuardedMock {
             Request::Mute(true) => unreachable!(),
         };
         let graph = self.route(slot, state.output, dest.output)?;
-        dest.levels = state.levels.map(|v| v.min(ceiling(dest.output, dest.gain)));
+        let limits = next_policy.as_ref().unwrap_or(&committed).limits;
+        let cap = ceiling(dest.output, dest.gain).min(255 + limits.for_output(dest.output) / 50);
+        dest.levels = state.levels.map(|v| v.min(cap));
+        if next_policy.is_some() || state.output != dest.output || state.gain != dest.gain {
+            self.policies.entry(index).or_default().profile = None;
+        }
         self.backend.0.devices[index].controls[elements.master].value = Some(json!([false]));
         self.pending = Some(Transaction {
             card: index,
@@ -387,6 +459,7 @@ impl GuardedMock {
             graph,
             settings,
             change,
+            policy: next_policy,
             phase,
         });
         Ok("Transition in progress.")
@@ -447,11 +520,13 @@ impl GuardedMock {
                 if let Some((setting, target)) = t.change {
                     setting.apply_to_mock(&mut inv.controls, target)?;
                     t.settings.insert(setting, target);
-                } else if actual.output != dest.output {
+                }
+                if actual.output != dest.output {
                     *route = t.graph.target.clone();
                     t.graph.observed = route.clone();
                     inv.controls[e.output].value = Some(json!([dest.output]));
-                } else {
+                }
+                if actual.gain != dest.gain {
                     inv.controls[e.gain].value = Some(json!([dest.gain]));
                 }
                 t.expected.output = dest.output;
@@ -468,6 +543,9 @@ impl GuardedMock {
                             && actual.gain == dest.gain,
                         "Destination readback mismatch"
                     );
+                    if let Some(policy) = t.policy {
+                        self.policies.insert(t.card, policy);
+                    }
                     inv.controls[e.master].value = Some(json!([dest.on]));
                     return Ok(if dest.on {
                         "Applied."

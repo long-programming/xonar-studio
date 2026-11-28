@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "device": "xonar-essence-stx",
+  "name": "HD 598 · offline example",
+  "output": "Headphones",
+  "gain": "< 32 ohms",
+  "limits_cdb": {
+    "speakers": -3500,
+    "rear_headphones": -5000,
+    "front_headphones": -5500
+  },
+  "impedance_ohms": 50
+}

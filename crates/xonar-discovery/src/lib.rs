@@ -2,6 +2,7 @@
 mod alsa;
 mod linux;
 pub mod mock_controls;
+pub mod profiles;
 pub mod routing;
 pub mod stx_settings;
 

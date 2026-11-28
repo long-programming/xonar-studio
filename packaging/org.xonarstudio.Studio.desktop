@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Xonar Studio
+GenericName=Essence STX status
+Comment=Inspect Essence STX and desktop audio status
+Icon=audio-card
+Exec=xonar-studio
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=Xonar;Essence;STX;headphones;
+Actions=Offline;
+
+[Desktop Action Offline]
+Name=Open offline mock
+Icon=audio-headphones
+Exec=xonar-studio --mock

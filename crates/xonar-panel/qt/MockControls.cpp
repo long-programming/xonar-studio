@@ -1,6 +1,9 @@
 #include "MockControls.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
+#include <QJsonArray>
+#include <QFileDialog>
+#include <QFileInfo>
 
 MockControls::MockControls(QObject *parent) : QObject(parent) {
     m_tick.setSingleShot(true);
@@ -16,6 +19,7 @@ MockControls::MockControls(QObject *parent) : QObject(parent) {
 }
 
 MockControls::~MockControls() {
+    delete m_picker.data();
     m_worker.disconnect(this);
     m_tick.stop();
     m_worker.closeWriteChannel();
@@ -42,6 +46,31 @@ void MockControls::request(const QString &slot, const QString &id, const QString
           {"slot",slot}, {"id",id}, {"action",QJsonObject{{"kind",kind},{"value",QJsonValue::fromVariant(value.toVariant())}}}});
 }
 
+void MockControls::library(const QJSValue &action) {
+    send({{"op","library"}, {"action",QJsonValue::fromVariant(action.toVariant())}});
+}
+
+void MockControls::chooseProfileFile(bool importing, const QJSValue &profile) {
+    if (m_picker) { m_picker->raise(); return; }
+    const auto draft = QJsonValue::fromVariant(profile.toVariant());
+    m_picker = new QFileDialog(nullptr, importing ? tr("Import headphone profile") : tr("Export headphone profile"));
+    m_picker->setAttribute(Qt::WA_DeleteOnClose);
+    m_picker->setWindowModality(Qt::ApplicationModal);
+    m_picker->setNameFilter(tr("Headphone profiles (*.json)"));
+    m_picker->setAcceptMode(importing ? QFileDialog::AcceptOpen : QFileDialog::AcceptSave);
+    m_picker->setFileMode(importing ? QFileDialog::ExistingFile : QFileDialog::AnyFile);
+    m_picker->setDefaultSuffix("json");
+    connect(m_picker, &QFileDialog::fileSelected, this, [this, importing, draft](const QString &path) {
+        QJsonObject action{{"operation", importing ? "import" : "export"}, {"path",path}};
+        if (!importing) {
+            action["profile"] = draft;
+            action["replace"] = QFileInfo::exists(path);
+        }
+        send({{"op","library"}, {"action",action}});
+    });
+    m_picker->open();
+}
+
 void MockControls::receive() {
     while (m_worker.canReadLine()) {
         const auto reply = QJsonDocument::fromJson(m_worker.readLine()).object();
@@ -49,10 +78,13 @@ void MockControls::receive() {
         m_revision = reply["revision"].toInteger();
         m_generation = reply["generation"].toInteger();
         m_choices = reply["choices"].toObject().toVariantMap();
+        const auto profiles = reply["profiles"].toArray().toVariantList();
+        if (m_profiles != profiles) { m_profiles = profiles; emit profilesChanged(); }
         m_phase = reply["phase"].toString();
         m_message = reply["message"].toString();
         emit observed(reply["snapshot"].toObject().toVariantMap());
         emit changed();
+        if (reply["openedProfile"].isObject()) emit profileOpened(reply["openedProfile"].toObject().toVariantMap(), reply["openedSaved"].toBool());
         if (m_phase.isEmpty()) m_tick.stop();
         else if (!m_tick.isActive()) m_tick.start();
     }

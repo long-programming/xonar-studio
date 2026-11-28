@@ -520,3 +520,127 @@ fn monitor_status_distinguishes_missing_off_and_zero_db_on_both_paths() {
         json!({"toggle":false,"level":false})
     );
 }
+
+fn profile(output: usize, gain: usize, limits: Limits) -> Profile {
+    Profile {
+        schema_version: 1,
+        device: "xonar-essence-stx".into(),
+        name: "Session headphones".into(),
+        output: OUTPUTS[output].into(),
+        gain: BANDS[gain].into(),
+        limits_cdb: limits,
+        impedance_ohms: Some(50),
+    }
+}
+
+#[test]
+fn profiles_switch_both_controls_at_floor_and_commit_limits_after_readback() {
+    let limits = Limits {
+        speakers: -2450,
+        rear_headphones: -5250,
+        front_headphones: -3200,
+    };
+    for start in 0..3 {
+        for output in 1..3 {
+            for gain in 0..4 {
+                let mut dev = device(start, 1, true, [255, 142]);
+                dev.request(SLOT, "STX", Request::Profile(profile(output, gain, limits)))
+                    .unwrap();
+                while dev.phase().is_some() {
+                    let before = state(&dev);
+                    let choices = dev.choices(SLOT, "STX").unwrap();
+                    assert!(choices["activeProfile"].is_null());
+                    assert_eq!(choices["limitsCdb"], json!(Limits::default()));
+                    assert!(!before.on);
+                    dev.step().unwrap();
+                    if before.output != state(&dev).output || before.gain != state(&dev).gain {
+                        assert_eq!(before.levels, [FLOOR; 2]);
+                    }
+                }
+                let s = state(&dev);
+                assert_eq!((s.output, s.gain, s.on), (output, gain, false));
+                let loud = ceiling(output, gain).min(255 + limits.for_output(output) / 50);
+                assert_eq!(s.levels, [loud, 142.min(loud)]);
+                assert_eq!(
+                    dev.choices(SLOT, "STX").unwrap()["activeProfile"],
+                    "Session headphones"
+                );
+                dev.request(SLOT, "STX", Request::Mute(false)).unwrap();
+                finish(&mut dev);
+                assert!(state(&dev).on);
+                assert_eq!(state(&dev).levels, s.levels);
+                switch(&mut dev, 0);
+                finish(&mut dev);
+                let options = dev.choices(SLOT, "STX").unwrap();
+                assert!(options["activeProfile"].is_null());
+                assert_eq!(options["effectiveLimitCdb"], limits.speakers);
+            }
+        }
+    }
+}
+
+#[test]
+fn independent_limits_survive_external_same_card_updates_without_forcing_a_write() {
+    let caps = Limits {
+        speakers: -4800,
+        rear_headphones: -5050,
+        front_headphones: -6000,
+    };
+    let mut dev = device(0, 0, true, [255, 139]);
+    dev.request(SLOT, "STX", Request::Limits(caps)).unwrap();
+    finish(&mut dev);
+    assert_eq!(state(&dev).levels, [159, 139]);
+    for (output, label) in OUTPUTS.iter().enumerate() {
+        dev.replace_observation(device(output, 0, true, [255, 145]).backend);
+        assert_eq!(state(&dev).levels, [255, 145]);
+        assert_eq!(dev.choices(SLOT, "STX").unwrap()["limitsCdb"], json!(caps));
+        dev.request(SLOT, "STX", Request::Output((*label).into()))
+            .unwrap();
+        finish(&mut dev);
+        let high = 255 + caps.for_output(output) / 50;
+        assert_eq!(state(&dev).levels, [high, high.min(145)]);
+        let before = state(&dev);
+        dev.request(SLOT, "STX", Request::Limits(Limits::default()))
+            .unwrap();
+        finish(&mut dev);
+        assert_eq!(state(&dev), before);
+        dev.request(SLOT, "STX", Request::Limits(caps)).unwrap();
+        finish(&mut dev);
+    }
+    let mut other = device(0, 0, true, [255, 255]).backend;
+    other.0.devices[0].card.id = "Replacement".into();
+    dev.replace_observation(other);
+    assert_eq!(
+        dev.choices(SLOT, "Replacement").unwrap()["limitsCdb"],
+        json!(Limits::default())
+    );
+}
+
+#[test]
+fn rejected_profile_readback_keeps_committed_caps_and_master_muted() {
+    let mut dev = device(0, 0, true, [175, 155]);
+    let baseline = Limits {
+        speakers: -5000,
+        rear_headphones: -5000,
+        front_headphones: -5000,
+    };
+    dev.request(SLOT, "STX", Request::Limits(baseline)).unwrap();
+    finish(&mut dev);
+    dev.request(
+        SLOT,
+        "STX",
+        Request::Profile(profile(2, 2, Limits::default())),
+    )
+    .unwrap();
+    while dev.phase() != Some("Checking final level") {
+        dev.step().unwrap();
+    }
+    let e = read(&dev.backend.0.devices[0]).unwrap().0;
+    dev.backend.0.devices[0].controls[e.gain].value = Some(json!([1]));
+    assert!(dev.step().is_err());
+    assert!(dev.phase().is_none());
+    assert!(!state(&dev).on);
+    let options = dev.choices(SLOT, "STX").unwrap();
+    assert!(options["activeProfile"].is_null());
+    assert_eq!(options["limitsCdb"], json!(baseline));
+}

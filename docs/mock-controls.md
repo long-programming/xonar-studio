@@ -4,6 +4,8 @@ Run `xonar-studio --mock` and choose **Mock controls…**. On **Output**, select
 
 The bundled mock starts a fresh session each time. To supply external observations, run `xonar-studio --mock-file PATH` with a schema-v1 fixture. Control changes are held in the worker's memory. Reopening the panel starts from the input file. A complete snapshot received from an external writer becomes authoritative, including any level and mute values it contains.
 
+Versioned headphone profiles and per-route limits are available under **Output → Profiles and limits…**. [Profile editor, file format and release scope](first-release.md)
+
 ## DAC and input monitoring
 
 On **DAC**, select **Sharp Roll-off** or **Slow Roll-off** and enable or disable de-emphasis. On **Monitoring**, analog and digital inputs each have a playback monitor switch and two attenuation settings, **−6 dB** and **0 dB**. You can preset the level while the monitor is off. Both monitors can be enabled independently.
@@ -45,7 +47,7 @@ The bundled fixture advertises the output routes `speaker`, `rear-headphones` an
 - The process tests killed and restarted the worker in each of the five phases for output switching, both DAC controls, both monitor switches and both monitor levels. They replaced the fixture during the same five phases, delivered stale timer and control requests, removed the card and returned a different card at the same slot.
 - A rendered Kirigami test drove all three tabs, both monitor paths, explicit unmute and cancellation through accessibility actions. It compared the results with the mock D-Bus status and checked that panel actions preserved the input file.
 
-This release passed all 25 Rust workspace tests, formatting and Clippy with the desktop feature enabled and with the default feature set. The rendered control, status and mock tray tests also passed. A syscall trace of the rendered control test showed zero sound-device opens, PipeWire connections, graph utility launches or module operations in the panel and its worker. Two independent release builds produced SHA-256 `28ce072dd4f8e3b3d5936e0ccef28ae051ae5c9b9b037105c912ad535e518b54`.
+The preceding DAC and monitor build passed all 25 Rust workspace tests, formatting and Clippy with the desktop feature enabled and with the default feature set. The rendered control, status and mock tray tests also passed. A syscall trace of the rendered control test showed zero sound-device opens, PipeWire connections, graph utility launches or module operations in the panel and its worker. Two independent release builds produced SHA-256 `28ce072dd4f8e3b3d5936e0ccef28ae051ae5c9b9b037105c912ad535e518b54`.
 
 Run the tests from the repository root after building the desktop executable.
 

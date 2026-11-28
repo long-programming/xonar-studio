@@ -2,6 +2,7 @@
 """Exercise process interruption, fixture replacement and stale commands on the mock worker."""
 import argparse
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 import select
@@ -165,9 +166,121 @@ def check(binary, directory):
     print("PASS disappearance, malformed source and replacement card at the same slot discard pending work")
 
 
+def verify_profiles(binary, directory):
+    fixture = directory / "mock.json"
+    original = FIXTURE.read_bytes()
+    replace(fixture, original)
+    portable = directory / "headphones.json"
+    library = directory / "data/xonar-studio/headphone-profiles.json"
+    profile = {"schema_version": 1, "device": "xonar-essence-stx", "name": "HD 598 · desk",
+               "output": "FP Headphones", "gain": "32-64 ohms", "impedance_ohms": 50,
+               "limits_cdb": {"speakers": -2100, "rear_headphones": -5000, "front_headphones": -4750}}
+
+    def files(worker, operation, **kwargs):
+        return worker.send("library", action={"operation": operation, **kwargs})
+
+    def options(worker):
+        return next(iter(worker.state["choices"].values()))
+
+    with running(binary, fixture) as w:
+        baseline = w.state["snapshot"]
+        assert files(w, "list")["profiles"] == [] and not library.exists()
+        result = files(w, "export", path=str(portable), profile=profile)
+        assert result["message"] == "Profile exported." and json.loads(portable.read_text()) == profile
+        assert files(w, "import", path=str(portable))["openedProfile"] == profile
+        assert w.state["snapshot"] == baseline and not library.exists()
+        files(w, "save", profile=profile)
+        assert w.state["profiles"] == [profile] and library.is_file()
+        assert w.state["openedSaved"] and not w.state["phase"]
+        unchanged = library.read_bytes()
+        for bad in ({**profile, "schema_version": 2}, {**profile, "device": "stx-ii"},
+                    {**profile, "gain": "automatic"}, {**profile, "output": "Speakers"},
+                    {**profile, "impedance_ohms": 0}, {**profile, "unknown": 2},
+                    {**profile, "name": " "}, {**profile, "name": "ü"*41},
+                    {**profile, "limits_cdb": {**profile["limits_cdb"], "speakers": -3025}},
+                    {**profile, "limits_cdb": {**profile["limits_cdb"], "front_headphones": 50}},
+                    {**profile, "limits_cdb": {"speakers": -6000}}):
+            portable.write_text(json.dumps(bad))
+            for reply in [files(w, "import", path=str(portable)), w.start("profile", bad)]:
+                assert reply["openedProfile"] is None and reply["phase"] is None and reply["snapshot"] == baseline
+            assert library.read_bytes() == unchanged
+        for invalid in [b"{", b" " * 16385, original]:
+            portable.write_bytes(invalid)
+            assert not files(w, "import", path=str(portable))["openedProfile"]
+            assert portable.read_bytes() == invalid and library.read_bytes() == unchanged
+        assert "Cannot export" in files(w, "export", path=str(fixture), profile=profile)["message"]
+        assert "can be replaced" in files(w, "export", path=str(fixture), profile=profile, replace=True)["message"]
+        portable.write_text(json.dumps(profile))
+        updated = {**profile, "name":"Exported revision"}
+        assert files(w, "export", path=str(portable), profile=updated, replace=True)["message"] == "Profile exported."
+        assert json.loads(portable.read_text()) == updated
+        assert fixture.read_bytes() == original
+        with running(binary, fixture) as other:
+            assert files(other, "list")["profiles"] == [profile]
+            modified = {**profile, "impedance_ohms": 51}
+            assert files(other, "save", profile=modified, previous=profile)["openedProfile"] == modified
+            assert not files(w, "save", profile={**profile, "gain": "300-600 ohms"}, previous=profile)["openedProfile"]
+            assert files(w, "delete", profile=profile)["profiles"] == [modified]
+            assert files(other, "delete", profile=modified)["profiles"] == []
+        assert files(w, "save", profile=profile)["profiles"] == [profile]
+        w.start("profile", profile)
+        w.advance(None)
+        card = w.state["snapshot"]["cards"][0]
+        assert (card["output"], card["gain"], card["masterOn"]) == (profile["output"], profile["gain"], False)
+        assert card["masterCdb"] == [-4750, -4750]
+        assert options(w)["activeProfile"] == profile["name"] and options(w)["limitsCdb"] == profile["limits_cdb"]
+
+    with running(binary, fixture) as w:
+        assert w.state["snapshot"] == baseline and options(w)["activeProfile"] is None
+        assert files(w, "list")["profiles"] == [profile]
+        good = library.read_bytes()
+        library.write_bytes(b"{")
+        assert files(w, "save", profile=profile)["openedProfile"] is None and library.read_bytes() == b"{"
+        library.write_bytes(good)
+
+    for phase in PHASES:
+        for interrupt in ["cancel", "mute", "external", "kill"]:
+            replace(fixture, original)
+            with running(binary, fixture) as w:
+                previous = options(w)["limitsCdb"]
+                w.start("profile", profile)
+                w.advance(phase)
+                revision = w.state["revision"]
+                assert not w.state["snapshot"]["cards"][0]["masterOn"] and options(w)["activeProfile"] is None
+                if interrupt == "kill":
+                    w.process.kill()
+                elif interrupt == "external":
+                    report = json.loads(original)
+                    mixer = {c["name"]: c for c in report["devices"][0]["controls"]}
+                    mixer["DAC Filter Playback Enum"]["value"] = [1]
+                    replace(fixture, json.dumps(report).encode())
+                    result = w.send("step", revision=revision)
+                    assert "external change" in result["message"] and w.state["phase"] is None
+                    assert w.state["snapshot"]["cards"][0]["filter"] == "Slow Roll-off"
+                    assert options(w)["limitsCdb"] == previous and options(w)["activeProfile"] is None
+                else:
+                    if interrupt == "mute":
+                        w.start("mute", True)
+                    else:
+                        w.send("cancel", generation=w.state["generation"])
+                    stopped = w.state["snapshot"]
+                    assert w.state["phase"] is None and not stopped["cards"][0]["masterOn"]
+                    assert options(w)["limitsCdb"] == previous and options(w)["activeProfile"] is None
+                    assert w.send("step", revision=revision)["snapshot"] == stopped
+            if interrupt == "kill":
+                with running(binary, fixture) as restarted:
+                    assert restarted.state["snapshot"] == baseline and not restarted.state["phase"]
+                    assert options(restarted)["activeProfile"] is None
+                    assert files(restarted, "list")["profiles"] == [profile]
+    print("PASS profile file round trip, schema validation, library persistence, conflict detection, "
+          "fixture protection and profile cancellation/mute/external replacement/process death in all five phases")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="xonar-controls-") as directory:
+        os.environ["XDG_DATA_HOME"] = str(Path(directory) / "data")
         check(args.binary.resolve(), Path(directory))
+        verify_profiles(args.binary.resolve(), Path(directory))

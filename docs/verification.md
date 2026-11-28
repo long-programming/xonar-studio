@@ -1,6 +1,24 @@
 # Build and test record
 
-This record covers the initial CLI release. The [native panel test record](status-panel.md) covers the subsequent GUI release. Both were validated locally on chupacabra on 28 November 2026. The release executable is an x86-64 GNU/Linux PIE dynamically linked to the system libasound. Rebuilding from source is the portable entry point for other distributions.
+This record covers the 0.1.0 package and earlier CLI measurements on chupacabra. The panel and CLI are dynamically linked x86-64 GNU/Linux executables. The earlier live observation results are in the [native panel test record](status-panel.md).
+
+## Version 0.1.0 release acceptance
+
+On 28 November 2026, two offline builds using independent Cargo target directories produced byte-identical Kubuntu 26.04 amd64 packages. The package was extracted into a scratch directory for testing. Its runtime dependency declarations were checked against the test host. Both programs reported version 0.1.0. Desktop entry validation passed.
+
+| Artifact | SHA-256 |
+|---|---|
+| xonar-studio_0.1.0_amd64.deb | `b388c8698951277abd2c029f50dba4e4421d17ad7db7d541185829e019e0c0c1` |
+| Packaged xonar-studio | `dc1d4a1ea05a54f3dbf50f91a4cfbabbee392cdc22f9050f85efc59569b5967e` |
+| Packaged xonarctl | `a58295f92203ee38f534774abd9f447e054d2a00612491f262d84e002a095648` |
+
+- Workspace formatting and warnings-as-errors Clippy passed with default and desktop builds. The 28 Rust tests covered discovery, the CLI, the panel model and guarded controls. Profile cases exercised all combinations of three starting routes, two headphone destinations and four gain bands. They checked asymmetric stereo levels, the built-in ceiling, the user ceiling and readback failure immediately before commit.
+- Worker tests injected cancel, emergency mute, external replacement and process death in each of the five profile transition phases. They verified persistence without startup application, stale edit and delete conflicts, preservation of a damaged library, version/range/type rejection, export overwrite handling and round trips.
+- The extracted Kirigami panel imported a sample via the file chooser, edited all three limits, saved and exported it, applied the profile, cancelled another application, applied limits independently and deleted the saved entry. D-Bus readback confirmed headphone routing, final mute and a −50.5 dB DAC level on both channels. An externally replaced source invalidated the open editor. The editor was also rendered at 890 × 620 and 400 × 420.
+- Existing offline tests passed for output, gain, mute, both DAC settings, both input monitors, status refresh, tray recovery and read-only D-Bus. All four CLI diagnostic commands ran from the extracted package. A file-backed replay applied the packaged profile to the previously captured physical STX report and preserved its input bytes.
+- A syscall trace of the packaged profile window and its worker covered native file operations and guarded changes. It recorded zero sound-device opens, ALSA control/PCM ioctls, audio-server connections, live mixer/graph utility launches and kernel-module operations. All release control tests used offline fixtures.
+
+Build the package with `scripts/package-deb.sh ./dist` after fetching the locked dependencies. The release workflow uses the same build and tests in CI. Local package validation used the system Qt and KDE libraries. Physical gain, relay transients, listening levels and calibrated SPL require separate testing. [Release and profile guide](first-release.md)
 
 ## Build recipe
 

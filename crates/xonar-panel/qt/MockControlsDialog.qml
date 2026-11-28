@@ -22,6 +22,11 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToHide: controller?.cancel()
 
+    ProfileDialog {
+        id: profileEditor
+        controller: dialog.controller
+        card: dialog.card
+    }
     contentItem: ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
         Controls.TabBar {
@@ -34,7 +39,15 @@ Controls.Dialog {
         ColumnLayout {
             visible: tabs.currentIndex === 0
             Layout.fillWidth: true
-            Controls.Label { text: qsTr("Analog output"); font.bold: true }
+            RowLayout {
+                Layout.fillWidth: true
+                Controls.Label { text: qsTr("Analog output"); font.bold: true; Layout.fillWidth: true }
+                Controls.Button {
+                    text: qsTr("Profiles and limits…")
+                    enabled: !!dialog.options && !dialog.busy
+                    onClicked: profileEditor.open()
+                }
+            }
             Flow {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
@@ -49,6 +62,14 @@ Controls.Dialog {
                         onClicked: dialog.request("output", modelData)
                     }
                 }
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: !!dialog.options
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: (dialog.options?.activeProfile ? qsTr("Profile %1 · ").arg(dialog.options.activeProfile) : "") +
+                    qsTr("Current route limit %1 dB").arg(((dialog.options?.effectiveLimitCdb ?? 0) / 100).toFixed(1))
             }
             Controls.Label { text: qsTr("Headphone gain"); font.bold: true }
             Controls.Label {

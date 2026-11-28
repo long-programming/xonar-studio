@@ -1,10 +1,12 @@
-# Xonar Studio
+# Xonar Studio 0.1.0
 
-Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence STX. The native **Kirigami status panel** follows the STX hardware and KDE audio session and shares its readings through the Plasma tray and a read-only session D-Bus interface. The read-only **xonarctl** CLI provides a complete control inventory and audio graph report. Both run on the original STX without administrator privileges. The mock panel supports guarded analog output, headphone gain, master mute, DAC filter, de-emphasis and input monitoring. Hardware writes, DSP and profiles are on the [roadmap](docs/roadmap.md).
+Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence STX. The native **Kirigami status panel** follows the STX hardware and KDE audio session and shares its readings through the Plasma tray and a read-only session D-Bus interface. The read-only **xonarctl** CLI provides a complete control inventory and audio graph report. Both run on the original STX without administrator privileges. The mock panel supports guarded analog output, headphone gain, master mute, DAC filter, de-emphasis, input monitoring, versioned headphone profiles and per-route DAC ceilings. Physical control writes and DSP are on the [roadmap](docs/roadmap.md).
+
+[First release, package quick start and profile format](docs/first-release.md)
 
 ## Open the status panel
 
-On a Plasma 6 desktop with Kirigami, Qt Quick Controls and `pw-dump` available, run `xonar-studio` for live status or `xonar-studio --mock` for the offline panel. In the offline panel, select **Mock controls…** for the **Output**, **DAC** and **Monitoring** tabs. Each monitor has its own switch and level. Use **Hide panel** in the tray menu to keep observing in the background. Click the tray item to bring the window back. The executable delivered for chupacabra includes its QML resources and status reader.
+On a Plasma 6 desktop with Kirigami, Qt Quick Controls and `pw-dump` available, run `xonar-studio` for live status or `xonar-studio --mock` for the offline panel. In the offline panel, select **Mock controls…** for the **Output**, **DAC** and **Monitoring** tabs. Choose **Profiles and limits…** on the Output tab to save or import headphones, set the three route limits and apply a guarded change. Each input monitor has its own switch and level. Use **Hide panel** in the tray menu to keep observing in the background. Click the tray item to bring the window back. The executable delivered for chupacabra includes its QML resources and status reader.
 
 To build from this checkout, use the Qt 6 base and declarative development packages (including moc and rcc), KDE Frameworks 6 StatusNotifierItem development files (`libkf6statusnotifieritem-dev` on Kubuntu), libasound2-dev, pkg-config, Rust and a C++17 compiler.
 
@@ -12,6 +14,8 @@ To build from this checkout, use the Qt 6 base and declarative development packa
 cargo build --release --locked -p xonar-panel --features desktop
 ./target/release/xonar-studio
 ```
+
+To produce the Kubuntu package, install the build prerequisites above plus `dpkg-dev` and Python 3 on your build machine. From the checkout, run `cargo fetch --locked` once, then `scripts/package-deb.sh ./dist`. The script packages the binaries and declares their runtime dependencies.
 
 [Guarded mock controls and test results](docs/mock-controls.md) · [Tray usage and D-Bus API](docs/desktop-integration.md) · [Panel behavior and GUI tests](docs/status-panel.md) · [Live panel screenshot](docs/images/status-panel.png)
 
