@@ -1,4 +1,4 @@
-# Hardware settings in the development build
+# Essence STX hardware settings
 
 In KDE’s application launcher, choose **Multimedia → Xonar Studio**. For a per-user installation, you can also run `~/.local/bin/xonar-studio`. On the **Live hardware** panel, open **Hardware settings…** beside the Essence STX heading.
 

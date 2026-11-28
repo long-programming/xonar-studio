@@ -3,7 +3,7 @@ members = ["crates/xonar-discovery", "crates/xonar-cli", "crates/xonar-panel"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0-dev"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
