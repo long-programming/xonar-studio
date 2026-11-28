@@ -1,8 +1,8 @@
-# Xonar Studio 0.1.0
+# Xonar Studio 0.1.1
 
 Xonar Studio is a Rust-first Linux project for the original ASUS Xonar Essence STX. The native **Kirigami status panel** follows the STX hardware and KDE audio session and shares its readings through the Plasma tray and a read-only session D-Bus interface. The read-only **xonarctl** CLI provides a complete control inventory and audio graph report. Both run on the original STX without administrator privileges. The mock panel supports guarded analog output, headphone gain, master mute, DAC filter, de-emphasis, input monitoring, versioned headphone profiles and per-route DAC ceilings. Physical control writes and DSP are on the [roadmap](docs/roadmap.md).
 
-[First release, package quick start and profile format](docs/first-release.md)
+[0.1.1 release, package quick start and profile format](docs/first-release.md)
 
 ## Open the status panel
 

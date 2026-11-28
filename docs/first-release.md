@@ -1,18 +1,32 @@
-# Xonar Studio 0.1.0
+# Xonar Studio 0.1.1
 
-The first release pairs a live, read-only Essence STX dashboard with an offline control simulator. Kubuntu 26.04 on x86-64 is the tested binary platform. The panel uses Plasma 6, Qt 6, Kirigami, the session bus and the system audio libraries. The package contains the panel, diagnostic CLI, desktop launcher, an example headphone profile and the GPL license.
+Xonar Studio pairs a live, read-only Essence STX dashboard with an offline control simulator. Kubuntu 26.04 on x86-64 is the tested binary platform. The panel uses Plasma 6, Qt 6, Kirigami, the session bus and the system audio libraries. The package contains the panel, diagnostic CLI, desktop launcher, an example headphone profile, the panel verifier and the GPL license.
 
 ## Open the release
 
 The workspace bundle contains ready-to-run executables. Launch `bin/xonar-studio --mock` from its directory. For the Debian package, you can extract it into a new directory and run it as your desktop user on a system with the runtime dependencies installed.
 
 ```sh
-dpkg-deb -x xonar-studio_0.1.0_amd64.deb xonar-0.1
+dpkg-deb -x xonar-studio_0.1.1_amd64.deb xonar-0.1
 ./xonar-0.1/usr/bin/xonar-studio --mock
 ./xonar-0.1/usr/bin/xonarctl report --mock --json
 ```
 
 Running `xonar-studio` with no arguments opens the read-only hardware observer. The mock and live windows use separate D-Bus names. An installed desktop entry opens live status from the application menu and offers **Open offline mock** as a secondary action. Close the window or choose **Quit** in the tray to end a session. The package has no installer scripts, services or kernel modules.
+
+## Verify the installed panel
+
+Version 0.1.1 checks the AT-SPI accessibility connection before opening a verification window. An unavailable bus or desktop reports a skip and exits with status 77. Exit status 0 means the requested check passed.
+
+With the per-user installation, run the following from a graphical session. The first command tests a mock fixture. The second compares the visible live panel with a read-only hardware snapshot.
+
+```sh
+export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+~/.local/share/xonar-studio/scripts/verify-panel.py ~/.local/bin/xonar-studio
+~/.local/share/xonar-studio/scripts/verify-panel.py ~/.local/bin/xonar-studio --live
+```
+
+For a system package, use the corresponding paths under `/usr/share` and `/usr/bin`. Unattended runs can use a private Xvfb display, session bus and accessibility bus.
 
 ## Create and reuse a profile
 

@@ -14,7 +14,7 @@ extern "C" int panel_run(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("xonar-studio");
     app.setApplicationDisplayName("Xonar Studio");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(XONAR_STUDIO_VERSION));
     QIcon::setFallbackThemeName("breeze");
     if (QIcon::themeName().isEmpty()) QIcon::setThemeName("breeze");
     app.setWindowIcon(QIcon::fromTheme("audio-card"));

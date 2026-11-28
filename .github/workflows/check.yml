@@ -47,10 +47,16 @@ jobs:
           QT_NO_XDG_DESKTOP_PORTAL: 1
           QT_LINUX_ACCESSIBILITY_ALWAYS_ON: 1
         run: xvfb-run -a dbus-run-session -- scripts/verify-panel.py target/release/xonar-studio --profiles
-      - name: Stage the first-release package and smoke-test its offline entry points
+      - name: Stage the release package and smoke-test its offline entry points
         run: |
           scripts/package-deb.sh "$RUNNER_TEMP/packages"
           dpkg-deb -x "$RUNNER_TEMP"/packages/*.deb "$RUNNER_TEMP/staged"
           desktop-file-validate "$RUNNER_TEMP/staged/usr/share/applications/org.xonarstudio.Studio.desktop"
           "$RUNNER_TEMP/staged/usr/bin/xonarctl" report --mock --json > /dev/null
           "$RUNNER_TEMP/staged/usr/bin/xonar-studio" --snapshot --mock > /dev/null
+          cmp scripts/verify-panel.py "$RUNNER_TEMP/staged/usr/share/xonar-studio/scripts/verify-panel.py"
+          cmp tests/fixtures/stx.json "$RUNNER_TEMP/staged/usr/share/xonar-studio/tests/fixtures/stx.json"
+          status=0
+          AT_SPI_BUS_ADDRESS="unix:path=$RUNNER_TEMP/missing-at-spi" \
+            "$RUNNER_TEMP/staged/usr/share/xonar-studio/scripts/verify-panel.py" "$RUNNER_TEMP/staged/usr/bin/xonar-studio" || status=$?
+          test "$status" -eq 77

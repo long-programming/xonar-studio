@@ -19,6 +19,8 @@ pkg="$stage/package"
 install -Dm755 "$bin/xonarctl" "$pkg/usr/bin/xonarctl"
 install -Dm755 "$bin/xonar-studio" "$pkg/usr/bin/xonar-studio"
 install -Dm644 "$root/packaging/org.xonarstudio.Studio.desktop" "$pkg/usr/share/applications/org.xonarstudio.Studio.desktop"
+install -Dm755 "$root/scripts/verify-panel.py" "$pkg/usr/share/xonar-studio/scripts/verify-panel.py"
+install -Dm644 "$root/tests/fixtures/stx.json" "$pkg/usr/share/xonar-studio/tests/fixtures/stx.json"
 install -Dm644 "$root/examples/hd598-mock.json" "$pkg/usr/share/xonar-studio/examples/hd598-mock.json"
 docs="$pkg/usr/share/doc/xonar-studio"
 install -Dm644 "$root/COPYING" "$docs/COPYING"
@@ -63,7 +65,7 @@ Architecture: $arch
 Section: sound
 Priority: optional
 Maintainer: Xonar Studio contributors <xonar-studio@localhost>
-Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, qml6-module-org-kde-kirigami, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, pipewire-bin, coreutils
+Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, qml6-module-org-kde-kirigami, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, pipewire-bin, coreutils, python3-gi, gir1.2-atspi-2.0, at-spi2-core, python3-dbus
 Description: Original Essence STX status panel and offline control simulator
  Native Kirigami panel with Plasma tray and read-only D-Bus status, ALSA and
  PipeWire diagnostics, guarded mock controls and portable headphone profiles.

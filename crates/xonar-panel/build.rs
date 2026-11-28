@@ -17,6 +17,10 @@ fn main() {
     build
         .cpp(true)
         .std("c++17")
+        .define(
+            "XONAR_STUDIO_VERSION",
+            concat!("\"", env!("CARGO_PKG_VERSION"), "\""),
+        )
         .pic(true)
         .include("qt")
         .include(&out);
