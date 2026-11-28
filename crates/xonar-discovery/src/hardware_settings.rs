@@ -182,14 +182,18 @@ fn resolve(slot: &str, id: &str) -> Result<(Card, Target)> {
                 && c.id == id
         })
         .context("Selected Essence STX is unavailable")?;
+    let target = card_target(&card)?;
+    Ok((card, target))
+}
+
+fn card_target(card: &Card) -> Result<Target> {
     let object = fs::metadata(format!("/sys/class/sound/card{}", card.index))?;
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
-    let target = Target {
-        slot: slot.into(),
-        id: id.into(),
+    Ok(Target {
+        slot: card.pci_slot.clone().context("Missing PCI slot")?,
+        id: card.id.clone(),
         instance: format!("{}-{}-{}", boot.trim(), object.dev(), object.ino()),
-    };
-    Ok((card, target))
+    })
 }
 
 #[derive(Serialize)]
@@ -239,18 +243,13 @@ pub fn apply(edit: Edit) -> Result<()> {
         target == edit.target,
         "Card changed. Reopen hardware settings."
     );
-    let handle = alsa::open_editor(&card)?;
-    // Revalidate after opening. From here each lock, comparison and write uses
-    // this same descriptor, which cannot be retargeted by a recycled card index.
-    ensure!(
-        resolve(&target.slot, &target.id)?.1 == target,
-        "Card changed during open"
-    );
+    let handle = open_target(&card, &target)?;
     let names = if CAPTURE_SWITCHES.contains(&spec.name) {
         &CAPTURE_SWITCHES[..]
     } else {
         std::slice::from_ref(&spec.name)
     };
+
     for name in names {
         handle.lock(name)?;
     }
@@ -285,4 +284,140 @@ pub fn apply(edit: Edit) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn open_target(card: &Card, target: &Target) -> Result<alsa::Editor> {
+    let handle = alsa::open_editor(card)?;
+    ensure!(
+        resolve(&target.slot, &target.id)?.1 == *target,
+        "Card changed during open"
+    );
+    Ok(handle)
+}
+
+const OUTPUT: Spec = spec(
+    "Analog Output",
+    "Analog output",
+    Enumeration(&crate::stx_settings::OUTPUTS),
+    None,
+);
+const GAIN: Spec = spec(
+    "Headphones Impedance Playback Enum",
+    "Headphone gain",
+    Enumeration(&crate::stx_settings::BANDS),
+    Some(0),
+);
+
+fn desktop_device<'a>(card: &Card, graph: &'a crate::Routing) -> Option<&'a serde_json::Value> {
+    let path = format!("pci-{}", card.pci_slot.as_ref()?);
+    let mut devices = graph
+        .devices
+        .iter()
+        .filter(|d| d["properties"]["device.bus-path"] == path);
+    let device = devices.next()?;
+    if devices.next().is_some() {
+        return None;
+    }
+    Some(device)
+}
+
+fn desktop_output(device: &serde_json::Value) -> Option<u32> {
+    let mut routes = device["parameters"]["Route"]
+        .as_array()?
+        .iter()
+        .filter(|r| r["direction"] == "Output");
+    let route = routes.next()?;
+    if routes.next().is_some() {
+        return None;
+    }
+    crate::stx_settings::ACP_ROUTES
+        .iter()
+        .position(|&r| route["name"] == r)
+        .map(|i| i as u32)
+}
+
+fn playback_closed(card: &Card) -> bool {
+    let mut streams = card
+        .pcm_hw_params
+        .iter()
+        .filter(|(path, _)| path.split('/').next().is_some_and(|p| p.ends_with('p')))
+        .peekable();
+    streams.peek().is_some() && streams.all(|(_, state)| state == "closed")
+}
+
+pub fn gain_observation(
+    card: &Card,
+    controls: &[Control],
+    graph: &crate::Routing,
+) -> Option<serde_json::Value> {
+    if !card.essence_stx || card.driver.as_deref() != Some("snd_virtuoso") {
+        return None;
+    }
+    let target = card_target(card).ok()?;
+    let selection = |s: &Spec| {
+        controls
+            .iter()
+            .find_map(|c| s.entry(c))
+            .map(|e| e.values[0])
+    };
+    Some(serde_json::json!({
+        "target":target, "output":selection(&OUTPUT)?, "desktop":desktop_output(desktop_device(card, graph)?).map(i64::from).unwrap_or(-1),
+        "band":selection(&GAIN)?, "bands":crate::stx_settings::BANDS, "idle":playback_closed(card)
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GainEdit {
+    target: Target,
+    jack: u32,
+    expected: u32,
+    band: u32,
+}
+
+pub enum GainOutcome {
+    Verified,
+    WaitingForIdle,
+}
+
+// KDE owns output selection and volume. Only the shared headphone gain is written.
+// Lock the output alongside it so a concurrent mixer client cannot move the write
+// to the other jack between the final route comparison and driver readback.
+pub fn apply_gain(edit: GainEdit) -> Result<GainOutcome> {
+    ensure!(
+        (1..=2).contains(&edit.jack) && edit.band < 4 && edit.expected < 4,
+        "Invalid headphone gain request"
+    );
+    let (card, target) = resolve(&edit.target.slot, &edit.target.id)?;
+    ensure!(target == edit.target, "Card changed");
+    ensure!(
+        desktop_device(&card, &Linux.routing()?).and_then(desktop_output) == Some(edit.jack),
+        "KDE output changed"
+    );
+    let handle = open_target(&card, &target)?;
+    handle.lock(OUTPUT.name)?;
+    handle.lock(GAIN.name)?;
+    let current = |s: &Spec| -> Result<u32> {
+        Ok(s.entry(&handle.inspect(s.name)?)
+            .context("Headphone control unavailable or changed")?
+            .values[0])
+    };
+    ensure!(current(&OUTPUT)? == edit.jack, "Headphone jack changed");
+    ensure!(
+        current(&GAIN)? == edit.expected,
+        "Headphone gain changed externally"
+    );
+    if edit.band != edit.expected {
+        let (latest, identity) = resolve(&target.slot, &target.id)?;
+        ensure!(identity == target, "Card changed");
+        if edit.band > edit.expected && !playback_closed(&latest) {
+            return Ok(GainOutcome::WaitingForIdle);
+        }
+        handle.write(GAIN.name, &[edit.band])?;
+        ensure!(
+            current(&GAIN)? == edit.band,
+            "Gain submitted; driver readback differs"
+        );
+    }
+    Ok(GainOutcome::Verified)
 }

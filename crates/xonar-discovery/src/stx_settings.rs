@@ -5,6 +5,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub const OUTPUTS: [&str; 3] = ["Speakers", "Headphones", "FP Headphones"];
+pub const BANDS: [&str; 4] = ["< 32 ohms", "32-64 ohms", "64-300 ohms", "300-600 ohms"];
+// Names and numbering in the archived original-STX ACP graph.
+pub const ACP_ROUTES: [&str; 3] = [
+    "analog-output;output-speaker",
+    "analog-output;output-headphones-1",
+    "analog-output;output-headphones-2",
+];
+
 pub const FILTERS: [&str; 2] = ["Sharp Roll-off", "Slow Roll-off"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Ord, PartialOrd)]

@@ -27,6 +27,8 @@ static const struct element elems[] = {
     SWITCH("Aux Capture Switch"),
     {"Aux Capture Volume", SND_CTL_ELEM_TYPE_INTEGER, 2},
     SWITCH("IEC958 Validity Check Capture Switch"),
+    {"Analog Output", SND_CTL_ELEM_TYPE_ENUMERATED, 1},
+    {"Headphones Impedance Playback Enum", SND_CTL_ELEM_TYPE_ENUMERATED, 1},
 };
 #define COUNT (sizeof(elems) / sizeof(elems[0]))
 struct card {
@@ -79,15 +81,19 @@ static int range(snd_ctl_ext_t *ext, snd_ctl_ext_key_t k, long *min, long *max, 
     return 0;
 }
 static int enums(snd_ctl_ext_t *ext, snd_ctl_ext_key_t k, unsigned *n) {
-    *n = 2;
+    *n = k == 10 ? 3 : k == 11 ? 4 : 2;
     return 0;
 }
 static int label(snd_ctl_ext_t *ext, snd_ctl_ext_key_t k, unsigned item, char *s, size_t n) {
     const char *filters[] = {"Sharp Roll-off", "Slow Roll-off"};
     const char *sources[] = {"Mic Jack", "Front Panel"};
-    if (item >= 2)
+    const char *outputs[] = {"Speakers", "Headphones", "FP Headphones"};
+    const char *bands[] = {"< 32 ohms", "32-64 ohms", "64-300 ohms", "300-600 ohms"};
+    unsigned count;
+    enums(ext, k, &count);
+    if (item >= count)
         return -EINVAL;
-    snprintf(s, n, "%s", k == 0 ? filters[item] : sources[item]);
+    snprintf(s, n, "%s", (k == 10 ? outputs : k == 11 ? bands : k == 0 ? filters : sources)[item]);
     return 0;
 }
 static int read_values(snd_ctl_ext_t *ext, snd_ctl_ext_key_t k, long *v) {
@@ -202,6 +208,15 @@ int snd_ctl_elem_lock(snd_ctl_t *ctl, snd_ctl_elem_id_t *id) {
         return -EBUSY;
     if (flock(writer->fd, LOCK_EX | LOCK_NB) < 0)
         return -errno;
+    if (!strcmp(snd_ctl_elem_id_get_name(id), "Headphones Impedance Playback Enum") &&
+        unlink("/mnt/start-playback-on-gain-lock") == 0) {
+        FILE *stream = fopen("/mnt/asound/card23/pcm0p/sub0/hw_params", "w");
+        if (!stream)
+            return -EIO;
+        int wrote = fputs("rate: 48000\n", stream);
+        if (fclose(stream) != 0 || wrote == EOF)
+            return -EIO;
+    }
     writer->locked = 1;
     return 0;
 }

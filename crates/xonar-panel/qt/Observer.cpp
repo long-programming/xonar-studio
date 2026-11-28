@@ -190,15 +190,18 @@ void Observer::collect() {
         m_controls->refresh();
         return;
     }
-    m_query.start(QCoreApplication::applicationFilePath(), {"--snapshot"});
+    m_query.start(QCoreApplication::applicationFilePath(), {"--observe"});
 }
 
 void Observer::delivered(int code, QProcess::ExitStatus status) {
     const auto doc = QJsonDocument::fromJson(m_query.readAllStandardOutput());
     const auto error = QString::fromUtf8(m_query.readAllStandardError()).trimmed();
     if (code == 0 && status == QProcess::NormalExit && doc.isObject() && doc.object()["cards"].isArray()) {
-        const auto data = doc.object().toVariantMap();
-        if (!m_mock) syncWatches(data.value("cards").toList());
+        auto data = doc.object().toVariantMap();
+        auto cards = data.value("cards").toList();
+        updateGain(cards);
+        data.insert("cards", cards);
+        syncWatches(cards);
         publish(data);
     } else {
         failure(error.isEmpty() ? tr("Could not read the status snapshot.") : error);
@@ -226,6 +229,8 @@ void Observer::syncWatches(const QVariantList &cards) {
 }
 
 void Observer::failure(const QString &message) {
+    QVariantList empty;
+    updateGain(empty);
     publish({{"mock",m_mock},{"cards",QVariantList{}},{"errors",QStringList{message}}});
 }
 
@@ -247,4 +252,43 @@ void Observer::applyHardware(const QVariantMap &request) {
     m_hardware.start(QCoreApplication::applicationFilePath(), {"--apply-hardware-setting"});
     m_hardware.write(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact));
     m_hardware.closeWriteChannel();
+}
+
+QVariantMap Observer::gainCards() const {
+    QVariantMap result;
+    for (auto it = m_gain.cbegin(); it != m_gain.cend(); ++it)
+        result.insert(it.key(), QVariant::fromValue(it.value()));
+    return result;
+}
+
+void Observer::updateGain(QVariantList &cards) {
+    QSet<QString> present;
+    bool changedControllers = false;
+    for (auto &value : cards) {
+        auto card = value.toMap();
+        const auto context = card.take("gainContext").toMap();
+        value = card; // Desktop status API keeps its existing public snapshot.
+        if (context.isEmpty()) continue;
+        const auto slot = card.value("slot").toString();
+        present.insert(slot);
+        auto *gain = m_gain.value(slot);
+        if (gain && gain->context().value("target") == context.value("target")) {
+            gain->observe(context);
+        } else {
+            if (gain) { gain->cancel(); gain->deleteLater(); }
+            gain = new HeadphoneGain(context, this);
+            connect(gain, &HeadphoneGain::refresh, this, &Observer::invalidate);
+            m_gain.insert(slot, gain);
+            changedControllers = true;
+        }
+    }
+    for (const auto &slot : m_gain.keys()) {
+        if (!present.contains(slot)) {
+            auto *gain = m_gain.take(slot);
+            gain->cancel();
+            gain->deleteLater();
+            changedControllers = true;
+        }
+    }
+    if (changedControllers) emit gainCardsChanged();
 }

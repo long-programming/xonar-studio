@@ -17,7 +17,7 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
     if matches!(
         args.get(1).and_then(|v| v.to_str()),
-        Some("--hardware-settings" | "--apply-hardware-setting")
+        Some("--hardware-settings" | "--apply-hardware-setting" | "--apply-headphone-gain")
     ) {
         return match hardware_command(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,
@@ -40,6 +40,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if args.len() == 2 && args[1] == "--observe" {
+        println!("{}", xonar_panel::observe());
+        return ExitCode::SUCCESS;
     }
     if args.get(1).is_some_and(|s| s == "--snapshot") {
         let (mock, path) = match &args[2..] {
@@ -83,14 +87,21 @@ fn hardware_command(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
             )?;
             println!("{}", serde_json::to_string(&view)?);
         }
-        [op] if op == "--apply-hardware-setting" => {
+        [op] if op == "--apply-hardware-setting" || op == "--apply-headphone-gain" => {
             let mut bytes = Vec::new();
             std::io::stdin()
                 .lock()
                 .take(16385)
                 .read_to_end(&mut bytes)?;
             ensure!(bytes.len() <= 16384, "Hardware request is too large");
-            hardware_settings::apply(serde_json::from_slice(&bytes)?)?;
+            if op == "--apply-headphone-gain" {
+                let outcome = hardware_settings::apply_gain(serde_json::from_slice(&bytes)?)?;
+                if matches!(outcome, hardware_settings::GainOutcome::WaitingForIdle) {
+                    println!("waiting-for-idle");
+                }
+            } else {
+                hardware_settings::apply(serde_json::from_slice(&bytes)?)?;
+            }
         }
         _ => anyhow::bail!("Invalid hardware settings arguments"),
     }

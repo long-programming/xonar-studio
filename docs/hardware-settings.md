@@ -8,6 +8,14 @@ The editor identifies the original STX by PCI ID, subsystem, slot, ALSA ID and t
 
 The STX couples several recording inputs. Enabling Line can disable Mic and Aux. Enabling Mic or Aux can disable Line. The editor checks the three switches together before applying a change and rereads the mixer afterward. A microphone boost can add 20 dB to the capture signal. These settings also affect other applications using the same card. [Linux capture switch implementation](https://github.com/torvalds/linux/blob/v7.0/sound/pci/oxygen/oxygen_mixer.c#L527)
 
+## Headphone gain and KDE output switches
+
+Open **Hardware settings… → Headphone gain…**. Choose a band for **Headphones 1 · Rear jack** or **Headphones 2 · Front-panel jack** and click **Save**. For the active jack, Save also applies the band. You can configure both jacks while the speaker output is selected. **Leave gain unchanged → Save** clears that jack’s preference. Each jack starts with this choice.
+
+The STX has one hardware gain control with four bands. Its Linux initialization value is **< 32 ohms**. Xonar Studio stores your two preferences per card in your user configuration. On a switch in KDE, the running panel or tray recalls the destination jack’s saved band once PipeWire and ALSA agree on the route. KDE continues to manage its per-output volumes. The speaker route uses line output and receives no gain writes.
+
+Opening the app, reconnecting the card or audio service, and changing gain in another mixer on the same route leave the current gain alone. A move to higher gain waits for all observed playback PCMs on the card to close. Switching away, losing the card, or changing its gain externally cancels a pending increase. An unsuccessful write is reported in the gain dialog. **Save** can reapply a preference after review. KDE controls the actual output switch, so a headphone jack can briefly inherit the previous band before recall completes.
+
 ## Driver defaults and previous values
 
 Only the selected setting shows a default hint. **Reset… → Use driver default** stages the Linux 7.0 initialization value below. **Reset… → When opened** stages the selected setting’s actual value at the beginning of this editing session, including separate left and right values. Review the value and choose **Apply** to write it. The editor remembers the opening values across a temporary read failure on the same card. They expire when the dialog closes or the card instance changes. Recalling a single capture switch can affect its coupled inputs as described above.
@@ -30,7 +38,7 @@ The trial driver's compiled defaults are **300 ms before switching**, **300 ms a
 
 ## Verification
 
-The isolation test requires Bubblewrap, a C compiler and libasound development headers. It creates an ALSA external-control device and a private device namespace. It exercises the production ALSA editor with both stock and extended driver metadata. Add `--panel` in a graphical test session with AT-SPI to exercise Reset, Apply and recall of the opening value.
+The isolation test requires Bubblewrap, a C compiler and libasound development headers. It creates an ALSA external-control device and a private device namespace. It exercises the production ALSA editor with both stock and extended driver metadata. Add `--panel` in a graphical test session with AT-SPI to exercise Reset, Apply, recall of the opening value, and per-jack gain preferences. The test supplies private PipeWire route events and playback state for both simulated drivers.
 
 ```sh
 scripts/verify-hardware-settings.py target/debug/xonar-studio

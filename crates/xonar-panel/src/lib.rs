@@ -84,6 +84,14 @@ fn desktop(card: &Card, graph: &Routing) -> Option<Value> {
 }
 
 pub fn model(backend: &dyn Backend, mock: bool) -> Value {
+    build_model(backend, mock, false)
+}
+
+pub fn observe() -> Value {
+    build_model(&Linux, false, true)
+}
+
+fn build_model(backend: &dyn Backend, mock: bool, observe_gain: bool) -> Value {
     let mut errors = Vec::new();
     let cards = backend.cards().unwrap_or_else(|e| {
         errors.push(format!("ALSA discovery: {e:#}"));
@@ -112,13 +120,22 @@ pub fn model(backend: &dyn Backend, mock: bool) -> Value {
             .iter()
             .filter(|(k, _)| k.split('/').next().is_some_and(|p| p.ends_with('p')))
             .collect();
-        devices.push(json!({"id":card.id, "index":card.index,"slot":card.pci_slot,"driver":card.driver,
+        let mut device = json!({"id":card.id, "index":card.index,"slot":card.pci_slot,"driver":card.driver,
             "gain":enum_value(&controls,"Headphones Impedance Playback Enum"),
             "output":enum_value(&controls,"Analog Output"),"masterCdb":gains,
             "masterOn":switch(&controls,"Master Playback Switch"),
             "filter":enum_value(&controls,"DAC Filter Playback Enum"),"deemphasis":switch(&controls,"De-emphasis Playback Switch"),
             "inputMonitors": xonar_discovery::stx_settings::input_monitors(&controls),
-            "antipop":card.antipop_parameters,"pcm":pcm,"session":graph.as_ref().and_then(|g|desktop(&card,g))}));
+            "antipop":card.antipop_parameters,"pcm":pcm,"session":graph.as_ref().and_then(|g|desktop(&card,g))});
+        if observe_gain {
+            device["gainContext"] = graph
+                .as_ref()
+                .and_then(|g| {
+                    xonar_discovery::hardware_settings::gain_observation(&card, &controls, g)
+                })
+                .unwrap_or(Value::Null);
+        }
+        devices.push(device);
     }
     devices.sort_by(|a, b| {
         a["slot"]

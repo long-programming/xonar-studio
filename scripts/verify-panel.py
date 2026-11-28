@@ -19,6 +19,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--private-graph", action="store_true", help="exercise graph events on a new private server alongside read-only STX discovery")
+mode.add_argument("--virtual-gain", action="store_true", help="exercise per-jack recall in the isolated ALSA test")
 mode.add_argument("--virtual-settings", action="store_true", help="exercise Apply and Reset inside the isolated ALSA test only")
 mode.add_argument("--profiles", action="store_true", help="exercise the profile library and native file pickers offline")
 mode.add_argument("--mock-controls", action="store_true", help="exercise guarded controls through the mock window")
@@ -147,6 +148,12 @@ def live_test():
         window.expect(*expected)
         window.click("Hardware settings…")
         window.expect("Hardware setting", "Linux 7.0 driver default · Sharp Roll-off", "Reset…", "Apply")
+        observation = json.loads(subprocess.check_output([binary, "--observe"]))
+        selected = next(c for c in observation["cards"] if c["slot"] == card["slot"])
+        if selected.get("gainContext"):
+            window.click("Headphone gain…")
+            window.expect("Headphones 1 · Rear jack", "Headphones 2 · Front-panel jack")
+            print("PASS read-only inspection of both live headphone preferences")
         print("PASS read-only inspection of the live hardware editor and driver default")
         print("PASS live UI: displayed STX identity, driver, hardware output and session match the read-only snapshot")
     finally:
@@ -409,6 +416,148 @@ def profile_test(directory):
         window.close()
 
 
+def virtual_gain_test():
+    state = Path("/mnt/state")
+    if Path("/dev/snd").exists() or os.environ.get("LD_PRELOAD") != "/mnt/virtual.so" or not state.is_file():
+        sys.exit("Virtual gain test requires verify-hardware-settings.py --panel")
+    root = state.parent
+    graph_path = root / "graph.json"
+    graph = json.loads(graph_path.read_bytes())
+    route = graph[1]["info"]["params"]["Route"][0]
+    route["props"] = {"mute": False, "channelVolumes": [0.008, 0.125]}
+    routes = ["speaker", "headphones-1", "headphones-2"]
+    pcm = root / "asound/card23/pcm0p/sub0/hw_params"
+    original = state.read_bytes()
+    labels = ["< 32 ohms", "32-64 ohms", "64-300 ohms", "300-600 ohms"]
+    rear = "Headphones 1 · Rear jack"
+    front = "Headphones 2 · Front-panel jack"
+
+    def notify():
+        tmp = graph_path.with_suffix(".next")
+        tmp.write_text(json.dumps(graph))
+        tmp.replace(graph_path)
+
+    def output(mixer, desktop=None):
+        with state.open("r+b") as f:
+            f.seek(20)
+            f.write(bytes([mixer]))
+        route["name"] = "analog-output;output-" + routes[mixer if desktop is None else desktop]
+        notify()
+
+    def check(jack, band):
+        expected = original[:20] + bytes([jack, 0, band, 0])
+        deadline = time.monotonic() + 10
+        while state.read_bytes() != expected and time.monotonic() < deadline:
+            time.sleep(0.04)
+        assert state.read_bytes() == expected, (jack, band, state.read_bytes(), sorted(window.names()))
+        assert json.loads(graph_path.read_bytes()) == graph
+
+    def editor(w):
+        w.click("Hardware settings…")
+        w.click("Headphone gain…")
+        w.expect(rear, front)
+
+    def save(w, jack, label):
+        w.click("Choose band for " + jack)
+        w.click(label)
+        w.click("Save band for " + jack)
+
+    output(0)
+    window = Window([])
+    try:
+        editor(window)
+        save(window, rear, labels[2])
+        save(window, front, labels[1])
+        check(0, 0)
+        output(1)
+        window.expect("Headphone gain applied and verified.")
+        check(1, 2)
+        output(2)
+        check(2, 1)
+        window.expect("Active gain · Headphones 2 · " + labels[1])
+        save(window, front, labels[0])
+        check(2, 0)
+        # An in-place change by another mixer is respected on this route.
+        with state.open("r+b") as f:
+            f.seek(22)
+            f.write(bytes([1]))
+        notify()
+        window.expect("Active gain · Headphones 2 · " + labels[1])
+        check(2, 1)
+        # The hardware side changes first. An unsettled KDE route cannot recall.
+        output(1, 2)
+        window.expect("Waiting for KDE and the mixer to agree on the output.")
+        check(1, 1)
+        # ACP can also publish an empty active Route during the switch.
+        graph[1]["info"]["params"]["Route"] = []
+        notify()
+        time.sleep(0.6)
+        window.expect("Waiting for KDE and the mixer to agree on the output.")
+        graph[1]["info"]["params"]["Route"] = [route]
+        # Start playback precisely after the GUI saw idle and the writer
+        # locked the gain, before its final PCM check.
+        marker = root / "start-playback-on-gain-lock"
+        marker.touch()
+        output(1)
+        window.expect("Higher gain will apply when playback closes.")
+        assert not marker.exists() and pcm.read_text().startswith("rate:")
+        check(1, 1)
+        output(0)
+        window.expect("Active output · Speaker")
+        pcm.write_text("closed\n")
+        notify()
+        check(0, 1)
+        pcm.write_text("rate: 48000\n")
+        output(1)
+        window.expect("Higher gain will apply when playback closes.")
+        # A different mixer can supersede a queued increase before playback closes.
+        with state.open("r+b") as f:
+            f.seek(22)
+            f.write(bytes([0]))
+        notify()
+        window.expect("Gain changed externally. Recall skipped.")
+        pcm.write_text("closed\n")
+        notify()
+        check(1, 0)
+        output(0)
+        window.expect("Active output · Speaker")
+        pcm.write_text("rate: 48000\n")
+        output(1)
+        window.expect("Higher gain will apply when playback closes.")
+        pcm.write_text("closed\n")
+        notify()
+        check(1, 2)
+        output(2)
+        check(2, 0)
+    finally:
+        window.close()
+    # Relaunch on a configured jack with an externally selected band. Initial
+    # discovery must be read-only even though this jack has a stored preference.
+    with state.open("r+b") as f:
+        f.seek(22)
+        f.write(bytes([3]))
+    window = Window([])
+    try:
+        editor(window)
+        check(2, 3)
+        output(1)
+        check(1, 2)
+        output(2)
+        check(2, 0)
+        window.expect("Active gain · Headphones 2 · " + labels[0])
+        save(window, front, "Leave gain unchanged")
+        window.expect("Saved band cleared.")
+        output(1)
+        check(1, 2)
+        output(2)
+        window.expect("Active gain · Headphones 2 · " + labels[2])
+        check(2, 2)
+        print("PASS per-jack preferences, manual gain, KDE recall, speakers, persistence, startup, "
+              "external gain, unsettled routes, deferred and interrupted increases, and forget")
+    finally:
+        window.close()
+
+
 if args.private_graph:
     private_graph_test()
 elif args.profiles:
@@ -417,6 +566,8 @@ elif args.profiles:
 elif args.mock_controls:
     with tempfile.TemporaryDirectory(prefix="xonar-guard-test-") as scratch:
         control_test(Path(scratch))
+elif args.virtual_gain:
+    virtual_gain_test()
 elif args.virtual_settings:
     state = Path("/mnt/state")
     if Path("/dev/snd").exists() or os.environ.get("LD_PRELOAD") != "/mnt/virtual.so" or not state.is_file():

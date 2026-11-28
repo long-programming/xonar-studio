@@ -78,6 +78,10 @@ Controls.Dialog {
             read()
         }
     }
+    HeadphoneGainDialog {
+        id: gainDialog
+        controller: observer.gainCards[dialog.card.slot] ?? null
+    }
     Timer { interval: 2500; repeat: true; running: dialog.visible; onTriggered: dialog.read() }
     Connections {
         target: observer
@@ -105,6 +109,11 @@ Controls.Dialog {
             visible: !dialog.entry
             text: observer.hardwareBusy ? qsTr("Reading mixer…") : qsTr("No editable settings available")
             wrapMode: Text.Wrap
+        }
+        Controls.Button {
+            text: qsTr("Headphone gain…")
+            visible: !!gainDialog.controller
+            onClicked: gainDialog.open()
         }
         Controls.ComboBox {
             Layout.fillWidth: true

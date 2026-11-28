@@ -114,6 +114,10 @@ fn main() {
     }
     for (tool, args) in [
         ("moc", vec!["qt/Observer.h", "-o", "moc_Observer.cpp"]),
+        (
+            "moc",
+            vec!["qt/HeadphoneGain.h", "-o", "moc_HeadphoneGain.cpp"],
+        ),
         ("moc", vec!["qt/Desktop.h", "-o", "moc_Desktop.cpp"]),
         (
             "moc",
@@ -143,6 +147,8 @@ fn main() {
     }
     build
         .file("qt/Observer.cpp")
+        .file("qt/HeadphoneGain.cpp")
+        .file(out.join("moc_HeadphoneGain.cpp"))
         .file("qt/MockControls.cpp")
         .file(out.join("moc_MockControls.cpp"))
         .file("qt/Desktop.cpp")
