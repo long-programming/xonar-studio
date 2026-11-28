@@ -11,6 +11,8 @@ scripts/build-release.sh --offline -p xonar-panel --features xonar-panel/desktop
 target=$(cargo metadata --offline --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 bin="$target/release"
 version=$("$bin/xonarctl" --version | cut -d' ' -f2)
+# Sort development packages before the corresponding final Debian version.
+version=${version/-/\~}
 arch=$(dpkg --print-architecture)
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
@@ -24,7 +26,7 @@ install -Dm644 "$root/tests/fixtures/stx.json" "$pkg/usr/share/xonar-studio/test
 install -Dm644 "$root/examples/hd598-mock.json" "$pkg/usr/share/xonar-studio/examples/hd598-mock.json"
 docs="$pkg/usr/share/doc/xonar-studio"
 install -Dm644 "$root/COPYING" "$docs/COPYING"
-install -m644 "$root/docs/first-release.md" "$root/docs/mock-controls.md" "$root/docs/desktop-integration.md" "$docs/"
+install -m644 "$root/docs/first-release.md" "$root/docs/mock-controls.md" "$root/docs/desktop-integration.md" "$root/docs/hardware-settings.md" "$docs/"
 (cd "$root" && cargo metadata --offline --locked --format-version 1) > packages.json
 python3 - "$docs" <<'PYTHON'
 import json
@@ -66,7 +68,7 @@ Section: sound
 Priority: optional
 Maintainer: Xonar Studio contributors <xonar-studio@localhost>
 Depends: ${deps#shlibs:Depends=}, qt6-qpa-plugins, qml6-module-org-kde-kirigami, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript, pipewire-bin, coreutils, python3-gi, gir1.2-atspi-2.0, at-spi2-core, python3-dbus
-Description: Original Essence STX status panel and offline control simulator
+Description: Original Essence STX hardware settings and status panel
  Native Kirigami panel with Plasma tray and read-only D-Bus status, ALSA and
  PipeWire diagnostics, guarded mock controls and portable headphone profiles.
 CONTROL

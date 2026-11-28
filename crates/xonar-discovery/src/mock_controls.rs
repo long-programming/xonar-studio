@@ -1,4 +1,4 @@
-//! Guarded writes to a private, in-memory mock report. Linux has no write implementation.
+//! Guarded writes to a private, in-memory mock report.
 use crate::profiles::{Limits, Profile};
 use crate::stx_settings::{FILTERS, Setting, element, observed_settings};
 use crate::{Control, Domain, ElementInfo, Inventory, Mock};
@@ -7,15 +7,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub const OUTPUTS: [&str; 3] = ["Speakers", "Headphones", "FP Headphones"];
-pub const BANDS: [&str; 4] = ["< 32 ohms", "32-64 ohms", "64-300 ohms", "300-600 ohms"];
+use crate::stx_settings::ACP_ROUTES;
+pub use crate::stx_settings::{BANDS, OUTPUTS};
 const ROUTES: [&str; 3] = ["speaker", "rear-headphones", "front-headphones"];
-// Names and numbering in the archived original-STX ACP graph.
-const ACP_ROUTES: [&str; 3] = [
-    "analog-output;output-speaker",
-    "analog-output;output-headphones-1",
-    "analog-output;output-headphones-2",
-];
 fn route_matches(route: &Value, output: usize) -> bool {
     route["name"] == ROUTES[output] || route["name"] == ACP_ROUTES[output]
 }

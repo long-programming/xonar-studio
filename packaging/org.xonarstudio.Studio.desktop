@@ -2,7 +2,7 @@
 Type=Application
 Name=Xonar Studio
 GenericName=Essence STX status
-Comment=Inspect Essence STX and desktop audio status
+Comment=Inspect Essence STX status and configure DAC and capture settings
 Icon=audio-card
 Exec=xonar-studio
 Terminal=false

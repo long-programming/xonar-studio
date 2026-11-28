@@ -1,12 +1,11 @@
-//! Read-only libasound boundary. All element pointers are borrowed from one loaded
-//! hctl and used synchronously before its close. Setters below select enum items
-//! in a local info object, and never submit an ALSA value.
+//! libasound control access. Discovery uses a read-only descriptor. Explicit
+//! hardware edits lock, validate, write and read back on one short-lived handle.
 use crate::{Control, DbScale, Domain, ElementInfo};
 use alsa_sys as a;
 use anyhow::{Context, Result, anyhow, ensure};
 use serde_json::{Value, json};
 use std::{
-    ffi::{CStr, c_char, c_int},
+    ffi::{CStr, CString, c_char, c_int},
     ptr,
 };
 
@@ -64,7 +63,7 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-pub(crate) fn controls(card: &crate::Card) -> Result<Vec<Control>> {
+fn open(card: &crate::Card, mode: c_int) -> Result<Handle> {
     let mut ctl = ptr::null_mut();
     let mut p = ptr::null_mut();
     unsafe {
@@ -72,7 +71,7 @@ pub(crate) fn controls(card: &crate::Card) -> Result<Vec<Control>> {
             &mut ctl,
             c"hw".as_ptr(),
             card.index.try_into()?,
-            a::SND_CTL_READONLY as c_int,
+            mode,
         ))
         .with_context(|| format!("opening ALSA controls for {}", card.id))?;
         let rc = a::snd_hctl_open_ctl(&mut p, ctl);
@@ -87,7 +86,20 @@ pub(crate) fn controls(card: &crate::Card) -> Result<Vec<Control>> {
             string(a::snd_ctl_card_info_get_id(identity.0)) == card.id,
             "card identity changed during discovery"
         );
+        if mode == 0 {
+            ensure!(
+                string(a::snd_ctl_card_info_get_driver(identity.0)) == "AV200",
+                "Unexpected ALSA card driver"
+            );
+        }
         check(a::snd_hctl_load(handle.0)).context("enumerating ALSA controls")?;
+        Ok(handle)
+    }
+}
+
+pub(crate) fn controls(card: &crate::Card) -> Result<Vec<Control>> {
+    let handle = open(card, a::SND_CTL_READONLY as c_int)?;
+    unsafe {
         let mut result = Vec::new();
         let mut elem = a::snd_hctl_first_elem(handle.0);
         while !elem.is_null() {
@@ -96,6 +108,74 @@ pub(crate) fn controls(card: &crate::Card) -> Result<Vec<Control>> {
         }
         result.sort_by_key(|c| c.numid);
         Ok(result)
+    }
+}
+
+pub(crate) struct Editor {
+    handle: Handle,
+}
+
+pub(crate) fn open_editor(card: &crate::Card) -> Result<Editor> {
+    Ok(Editor {
+        handle: open(card, 0)?,
+    })
+}
+
+impl Editor {
+    fn element(&self, name: &str) -> Result<*mut a::snd_hctl_elem_t> {
+        let name = CString::new(name)?;
+        unsafe {
+            let id = Buffer::new(a::snd_ctl_elem_id_malloc, a::snd_ctl_elem_id_free)?;
+            a::snd_ctl_elem_id_set_interface(id.0, a::SND_CTL_ELEM_IFACE_MIXER);
+            a::snd_ctl_elem_id_set_name(id.0, name.as_ptr());
+            let elem = a::snd_hctl_find_elem(self.handle.0, id.0);
+            ensure!(!elem.is_null(), "Mixer element {name:?} disappeared");
+            Ok(elem)
+        }
+    }
+
+    pub(crate) fn lock(&self, name: &str) -> Result<()> {
+        let elem = self.element(name)?;
+        unsafe {
+            let id = Buffer::new(a::snd_ctl_elem_id_malloc, a::snd_ctl_elem_id_free)?;
+            a::snd_hctl_elem_get_id(elem, id.0);
+            // ALSA releases all locks if the handle closes, including on error or process exit.
+            check(a::snd_ctl_elem_lock(a::snd_hctl_ctl(self.handle.0), id.0))
+                .with_context(|| format!("Could not lock {name}"))
+        }
+    }
+
+    pub(crate) fn inspect(&self, name: &str) -> Result<Control> {
+        Ok(inspect(self.handle.0, self.element(name)?))
+    }
+
+    pub(crate) fn write(&self, name: &str, values: &[u32]) -> Result<()> {
+        let elem = self.element(name)?;
+        let info = info(elem)?;
+        ensure!(
+            info.writable
+                && !info.inactive
+                && values.len() <= 2
+                && values.len() == info.count as usize,
+            "Unexpected control shape"
+        );
+        unsafe {
+            let b = Buffer::new(a::snd_ctl_elem_value_malloc, a::snd_ctl_elem_value_free)?;
+            for (i, &v) in values.iter().enumerate() {
+                let i = i as u32;
+                match info.domain {
+                    Domain::Boolean => {
+                        a::snd_ctl_elem_value_set_boolean(b.0, i, i32::from(v != 0).into())
+                    }
+                    Domain::Enumerated { .. } => a::snd_ctl_elem_value_set_enumerated(b.0, i, v),
+                    Domain::Integer { .. } => {
+                        a::snd_ctl_elem_value_set_integer(b.0, i, i32::try_from(v)?.into())
+                    }
+                    _ => anyhow::bail!("Unsupported control type"),
+                }
+            }
+            check(a::snd_hctl_elem_write(elem, b.0)).with_context(|| format!("Writing {name}"))
+        }
     }
 }
 

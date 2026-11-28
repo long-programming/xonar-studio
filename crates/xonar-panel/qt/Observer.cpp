@@ -65,6 +65,25 @@ Observer::Observer(bool mockMode, const QString &fixture)
     };
     m_monitor.setChildProcessModifier(endWithParent);
     m_query.setChildProcessModifier(endWithParent);
+    m_hardware.setChildProcessModifier(endWithParent);
+    connect(&m_hardware, &QProcess::stateChanged, this, &Observer::hardwareBusyChanged);
+    connect(&m_hardware, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            emit hardwareResult(m_writing, false, m_hardware.errorString());
+    });
+    connect(&m_hardware, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        auto error = QString::fromUtf8(m_hardware.readAllStandardError()).trimmed();
+        const auto data = QJsonDocument::fromJson(m_hardware.readAllStandardOutput());
+        if (code != 0 || status != QProcess::NormalExit || (!m_writing && !data.isObject())) {
+            if (error.isEmpty()) error = tr("Hardware settings request interrupted. Refresh to check the card.");
+            emit hardwareResult(m_writing, false, error);
+        } else if (m_writing) {
+            emit hardwareResult(true, true, tr("Applied and verified on the mixer."));
+        } else {
+            emit hardwareRead(data.object().toVariantMap());
+        }
+        if (m_writing) invalidate();
+    });
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(180);
     connect(&m_debounce, &QTimer::timeout, this, &Observer::collect);
@@ -102,6 +121,11 @@ Observer::~Observer() {
     m_debounce.stop();
     m_monitor.disconnect(this);
     m_query.disconnect(this);
+    m_hardware.disconnect(this);
+    if (hardwareBusy()) {
+        m_hardware.kill();
+        m_hardware.waitForFinished(1500);
+    }
     if (m_monitor.state() != QProcess::NotRunning) {
         m_monitor.kill();
         m_monitor.waitForFinished(1500);
@@ -166,15 +190,18 @@ void Observer::collect() {
         m_controls->refresh();
         return;
     }
-    m_query.start(QCoreApplication::applicationFilePath(), {"--snapshot"});
+    m_query.start(QCoreApplication::applicationFilePath(), {"--observe"});
 }
 
 void Observer::delivered(int code, QProcess::ExitStatus status) {
     const auto doc = QJsonDocument::fromJson(m_query.readAllStandardOutput());
     const auto error = QString::fromUtf8(m_query.readAllStandardError()).trimmed();
     if (code == 0 && status == QProcess::NormalExit && doc.isObject() && doc.object()["cards"].isArray()) {
-        const auto data = doc.object().toVariantMap();
-        if (!m_mock) syncWatches(data.value("cards").toList());
+        auto data = doc.object().toVariantMap();
+        auto cards = data.value("cards").toList();
+        updateGain(cards);
+        data.insert("cards", cards);
+        syncWatches(cards);
         publish(data);
     } else {
         failure(error.isEmpty() ? tr("Could not read the status snapshot.") : error);
@@ -202,6 +229,8 @@ void Observer::syncWatches(const QVariantList &cards) {
 }
 
 void Observer::failure(const QString &message) {
+    QVariantList empty;
+    updateGain(empty);
     publish({{"mock",m_mock},{"cards",QVariantList{}},{"errors",QStringList{message}}});
 }
 
@@ -209,4 +238,57 @@ void Observer::publish(const QVariantMap &data) {
     if (m_snapshot == data) return;
     m_snapshot = data;
     emit changed();
+}
+
+void Observer::readHardware(const QString &slot, const QString &id) {
+    if (m_mock || hardwareBusy() || slot.isEmpty() || id.isEmpty()) return;
+    m_writing = false;
+    m_hardware.start(QCoreApplication::applicationFilePath(), {"--hardware-settings", slot, id});
+}
+
+void Observer::applyHardware(const QVariantMap &request) {
+    if (m_mock || hardwareBusy()) return;
+    m_writing = true;
+    m_hardware.start(QCoreApplication::applicationFilePath(), {"--apply-hardware-setting"});
+    m_hardware.write(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact));
+    m_hardware.closeWriteChannel();
+}
+
+QVariantMap Observer::gainCards() const {
+    QVariantMap result;
+    for (auto it = m_gain.cbegin(); it != m_gain.cend(); ++it)
+        result.insert(it.key(), QVariant::fromValue(it.value()));
+    return result;
+}
+
+void Observer::updateGain(QVariantList &cards) {
+    QSet<QString> present;
+    bool changedControllers = false;
+    for (auto &value : cards) {
+        auto card = value.toMap();
+        const auto context = card.take("gainContext").toMap();
+        value = card; // Desktop status API keeps its existing public snapshot.
+        if (context.isEmpty()) continue;
+        const auto slot = card.value("slot").toString();
+        present.insert(slot);
+        auto *gain = m_gain.value(slot);
+        if (gain && gain->context().value("target") == context.value("target")) {
+            gain->observe(context);
+        } else {
+            if (gain) { gain->cancel(); gain->deleteLater(); }
+            gain = new HeadphoneGain(context, this);
+            connect(gain, &HeadphoneGain::refresh, this, &Observer::invalidate);
+            m_gain.insert(slot, gain);
+            changedControllers = true;
+        }
+    }
+    for (const auto &slot : m_gain.keys()) {
+        if (!present.contains(slot)) {
+            auto *gain = m_gain.take(slot);
+            gain->cancel();
+            gain->deleteLater();
+            changedControllers = true;
+        }
+    }
+    if (changedControllers) emit gainCardsChanged();
 }

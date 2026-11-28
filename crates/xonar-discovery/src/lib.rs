@@ -1,5 +1,6 @@
 //! Snapshot-only interfaces used by the command line and by future UI clients.
 mod alsa;
+pub mod hardware_settings;
 mod linux;
 pub mod mock_controls;
 pub mod profiles;

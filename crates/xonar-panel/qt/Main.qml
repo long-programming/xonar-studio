@@ -44,6 +44,10 @@ Kirigami.ApplicationWindow {
     function sinkState(raw) {
         return raw === "suspended" ? qsTr("Suspended") : raw === "running" ? qsTr("Running") : raw === "idle" ? qsTr("Idle") : textOf(raw)
     }
+    HardwareSettingsDialog {
+        id: hardwareDialog
+        card: window.card
+    }
     MockControlsDialog {
         id: mockDialog
         controller: observer.mockControls
@@ -63,9 +67,14 @@ Kirigami.ApplicationWindow {
                     spacing: 0
                     Kirigami.Heading { level: 1; text: qsTr("Essence STX"); font.bold: true; font.pointSize: 23 }
                     Controls.Label {
-                        text: observer.mock ? qsTr("Offline mock") : qsTr("Live hardware · Read-only")
+                        text: observer.mock ? qsTr("Offline mock") : qsTr("Live hardware")
                         color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, 0.73))
                     }
+                }
+                Controls.Button {
+                    visible: !observer.mock && window.cards.length > 0
+                    text: qsTr("Hardware settings…")
+                    onClicked: hardwareDialog.open()
                 }
                 Controls.Button {
                     visible: observer.mock
@@ -171,9 +180,9 @@ Kirigami.ApplicationWindow {
                     heading: qsTr("Driver"); iconName: "cpu"
                     Reading { label: qsTr("Kernel module"); value: window.textOf(window.card.driver) }
                     Reading { label: qsTr("ALSA / PCI"); value: [window.card.id, window.card.slot].filter(Boolean).join(" · ") || window.unknown }
-                    Reading { label: qsTr("Anti-pop"); value: window.card.antipop?.stx_relay_antipop === "Y" ? qsTr("Enabled") : window.card.antipop?.stx_relay_antipop === "N" ? qsTr("Disabled") : window.unknown }
-                    Reading { label: qsTr("Pre-switch delay"); value: window.card.antipop?.stx_antipop_pre_ms !== undefined ? window.card.antipop.stx_antipop_pre_ms + " ms" : window.unknown }
-                    Reading { label: qsTr("Post-switch delay"); value: window.card.antipop?.stx_antipop_post_ms !== undefined ? window.card.antipop.stx_antipop_post_ms + " ms" : window.unknown; divider: false }
+                    Reading { label: qsTr("Anti-pop"); detail: window.card.antipop?.stx_relay_antipop !== undefined ? qsTr("Trial driver default: disabled.") : qsTr("The loaded driver does not expose this parameter."); value: window.card.antipop?.stx_relay_antipop === "Y" ? qsTr("Enabled") : window.card.antipop?.stx_relay_antipop === "N" ? qsTr("Disabled") : window.unknown }
+                    Reading { label: qsTr("Pre-switch delay"); detail: window.card.antipop?.stx_antipop_pre_ms !== undefined ? qsTr("Trial driver default: 300 ms before switching.") : qsTr("The loaded driver does not expose this parameter."); value: window.card.antipop?.stx_antipop_pre_ms !== undefined ? window.card.antipop.stx_antipop_pre_ms + " ms" : window.unknown }
+                    Reading { label: qsTr("Post-switch delay"); detail: window.card.antipop?.stx_antipop_post_ms !== undefined ? qsTr("Trial driver default: 300 ms after switching.") : qsTr("The loaded driver does not expose this parameter."); value: window.card.antipop?.stx_antipop_post_ms !== undefined ? window.card.antipop.stx_antipop_post_ms + " ms" : window.unknown; divider: false }
                 }
             }
         }

@@ -19,7 +19,7 @@ extern "C" int panel_run(int argc, char **argv) {
     if (QIcon::themeName().isEmpty()) QIcon::setThemeName("breeze");
     app.setWindowIcon(QIcon::fromTheme("audio-card"));
     QCommandLineParser parser;
-    parser.setApplicationDescription("Essence STX status and offline mock controls for KDE Plasma");
+    parser.setApplicationDescription("Essence STX status, hardware settings and offline controls for KDE Plasma");
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"mock", "Operate a private copy of the built-in STX fixture."});
@@ -40,7 +40,7 @@ extern "C" int panel_run(int argc, char **argv) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("observer", &observer);
     initResources();
-    engine.load(QUrl("qrc:/panel/Main.qml"));
+    engine.load(QUrl(QStringLiteral(XONAR_PANEL_QML_URL)));
     if (engine.rootObjects().isEmpty()) return 1;
     auto *window = qobject_cast<QWindow *>(engine.rootObjects().first());
     if (!window) return 1;
