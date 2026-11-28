@@ -14,7 +14,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev pkg-config qt6-base-dev qt6-declarative-dev \
             libkf6statusnotifieritem-dev qml6-module-org-kde-kirigami qml6-module-qtqml-workerscript \
-            dpkg-dev desktop-file-utils dbus-daemon python3-dbus python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils
+            dpkg-dev desktop-file-utils dbus-daemon python3-dbus python3-gi gir1.2-atspi-2.0 at-spi2-core xvfb xauth x11-utils bubblewrap
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
@@ -47,6 +47,12 @@ jobs:
           QT_NO_XDG_DESKTOP_PORTAL: 1
           QT_LINUX_ACCESSIBILITY_ALWAYS_ON: 1
         run: xvfb-run -a dbus-run-session -- scripts/verify-panel.py target/release/xonar-studio --profiles
+      - name: Exercise driver settings and defaults on isolated stock and modified STX interfaces
+        env:
+          QT_QPA_PLATFORM: xcb
+          QT_QUICK_BACKEND: software
+          QT_LINUX_ACCESSIBILITY_ALWAYS_ON: 1
+        run: xvfb-run -a dbus-run-session -- scripts/verify-hardware-settings.py target/release/xonar-studio --panel
       - name: Stage the release package and smoke-test its offline entry points
         run: |
           scripts/package-deb.sh "$RUNNER_TEMP/packages"

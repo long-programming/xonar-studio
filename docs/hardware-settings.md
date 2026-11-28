@@ -1,0 +1,37 @@
+# Hardware settings in the development build
+
+Open **Hardware settings…** on the live Essence STX panel. Choose a setting and edit its value. **Apply** submits one ALSA mixer element and reads it back. Stereo Aux capture levels can be set independently. Opening the panel, selecting a setting, and staging a reset use read-only observations. The CLI and session D-Bus status interface remain read-only.
+
+The editor identifies the original STX by PCI ID, subsystem, slot, ALSA ID and the current kernel card instance. Both the standard Linux driver and the anti-pop trial expose the same mixer interface. A setting appears when the driver exposes the expected writable type, channel count, options and, for levels, dB mapping. ALSA locks cover the comparison with the observed value, the write and the readback. A busy control, replacement card or conflicting edit requires a fresh reading. The editor never replays a request after interruption.
+
+The STX couples several recording inputs. Enabling Line can disable Mic and Aux. Enabling Mic or Aux can disable Line. The editor checks the three switches together before applying a change and rereads the mixer afterward. A microphone boost can add 20 dB to the capture signal. These settings also affect other applications using the same card. [Linux capture switch implementation](https://github.com/torvalds/linux/blob/v7.0/sound/pci/oxygen/oxygen_mixer.c#L527)
+
+## Driver defaults and previous values
+
+Only the selected setting shows a default hint. **Reset… → Use driver default** stages the Linux 7.0 initialization value below. **Reset… → When opened** stages the selected setting’s actual value at the beginning of this editing session, including separate left and right values. Review the value and choose **Apply** to write it. The opening values expire when the dialog closes or the card instance changes. Recalling a single capture switch can affect its coupled inputs as described above.
+
+| Hardware setting | Linux 7.0 original STX initialization |
+|---|---|
+| DAC filter | Sharp Roll-off |
+| DAC de-emphasis | Off |
+| Microphone capture, Aux capture | Off |
+| Line capture | On |
+| Microphone boost | Off |
+| Microphone and Aux capture levels | 0 dB, raw 23 per channel |
+| Microphone jack, S/PDIF capture validity check | Unverified. The editor offers the opening value. |
+
+The table comes from the source corresponding to the inspected Kubuntu driver. DAC initialization selects the sharp filter and leaves the de-emphasis bit clear. The codec initialization writes Mic and Aux registers with their mute bits set and Line with its mute bit clear. Each level field starts at 8, which the mixer exposes as raw 23 and the verified gain scale maps to 0 dB. The STX jack initializer sets other routing bits without specifying the front-mic selector, and the S/PDIF initializer leaves the validity-check bit outside its mask. [DAC initialization](https://github.com/torvalds/linux/blob/v7.0/sound/pci/oxygen/xonar_pcm179x.c#L318) · [Codec initialization](https://github.com/torvalds/linux/blob/v7.0/sound/pci/oxygen/oxygen_lib.c#L507) · [Mixer interpretation](https://github.com/torvalds/linux/blob/v7.0/sound/pci/oxygen/oxygen_mixer.c#L582)
+
+ASUS Windows factory presets and Linux driver initialization have different sources. Saved ALSA mixer state or desktop policy can change the active values after startup. KDE can remember different volumes for speakers and headphones. The editor's reset choices apply only to the selected ALSA setting and leave these desktop volumes alone.
+
+The trial driver's compiled defaults are **300 ms before switching**, **300 ms after switching**, and protection **disabled**. The live status shows the loaded values. Hover over a trial parameter to see its reference default. Stock drivers without the extension display **Unavailable** for those readings. The editor does not write module parameters. [Audit of the trial driver](anti-pop-audit.md)
+
+## Verification
+
+The isolation test requires Bubblewrap, a C compiler and libasound development headers. It creates an ALSA external-control device and a private device namespace. It exercises the production ALSA editor with both stock and extended driver metadata. Add `--panel` in a graphical test session with AT-SPI to exercise Reset, Apply and recall of the opening value.
+
+```sh
+scripts/verify-hardware-settings.py target/debug/xonar-studio
+```
+
+The existing mock backend continues to exercise guarded output switching, headphone gain, master mute, monitoring and profiles. Physical output transitions and acoustic checks remain a separate milestone.

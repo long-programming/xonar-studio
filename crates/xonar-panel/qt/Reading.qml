@@ -7,6 +7,7 @@ ColumnLayout {
     id: row
     required property string label
     required property string value
+    property string detail: ""
     property bool divider: true
     Layout.fillWidth: true
     spacing: Kirigami.Units.smallSpacing
@@ -28,6 +29,10 @@ ColumnLayout {
             Layout.preferredWidth: 138
             wrapMode: Text.Wrap
             Accessible.name: row.label + " " + row.value
+            Accessible.description: row.detail
+            HoverHandler { id: hover }
+            Controls.ToolTip.visible: hover.hovered && row.detail.length > 0
+            Controls.ToolTip.text: row.detail
         }
     }
     Kirigami.Separator { visible: row.divider; Layout.fillWidth: true; opacity: 0.55 }

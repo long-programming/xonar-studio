@@ -1,4 +1,4 @@
-//! Guarded writes to a private, in-memory mock report. Linux has no write implementation.
+//! Guarded writes to a private, in-memory mock report.
 use crate::profiles::{Limits, Profile};
 use crate::stx_settings::{FILTERS, Setting, element, observed_settings};
 use crate::{Control, Domain, ElementInfo, Inventory, Mock};

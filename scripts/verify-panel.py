@@ -19,6 +19,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("binary", type=Path)
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument("--private-graph", action="store_true", help="exercise graph events on a new private server alongside read-only STX discovery")
+mode.add_argument("--virtual-settings", action="store_true", help="exercise Apply and Reset inside the isolated ALSA test only")
 mode.add_argument("--profiles", action="store_true", help="exercise the profile library and native file pickers offline")
 mode.add_argument("--mock-controls", action="store_true", help="exercise guarded controls through the mock window")
 mode.add_argument("--live", action="store_true", help="read the physical STX and compare with displayed values")
@@ -136,7 +137,7 @@ def live_test():
         raise RuntimeError(f"live STX verification needs a readable device and graph: {snapshot['errors']}")
     card = snapshot["cards"][0]
     route = {"Headphones": "Rear headphones", "FP Headphones": "Front headphones"}.get(card["output"], card["output"])
-    expected = ["Live hardware · Read-only", route, "Kernel module " + card["driver"],
+    expected = ["Live hardware", route, "Kernel module " + card["driver"],
                 "ALSA / PCI " + card["id"] + " · " + card["slot"]]
     if card["session"]:
         expected.extend(["Profile " + " · ".join(card["session"]["profiles"]),
@@ -144,6 +145,9 @@ def live_test():
     window = Window([])
     try:
         window.expect(*expected)
+        window.click("Hardware settings…")
+        window.expect("Hardware setting", "Linux 7.0 driver default · Sharp Roll-off", "Reset…", "Apply")
+        print("PASS read-only inspection of the live hardware editor and driver default")
         print("PASS live UI: displayed STX identity, driver, hardware output and session match the read-only snapshot")
     finally:
         window.close()
@@ -175,7 +179,7 @@ def private_graph_test():
                 raise RuntimeError("private server identity or hardware isolation check failed")
             window = Window([], env)
             try:
-                window.expect("Live hardware · Read-only", "Graph clock 48 kHz")
+                window.expect("Live hardware", "Graph clock 48 kHz")
                 timings = []
                 for rate, label in [(44100, "44.1"), (96000, "96"), (48000, "48")]:
                     subprocess.run(["pw-metadata", "-r", remote, "-n", "settings", "0", "clock.rate", str(rate)],
@@ -413,6 +417,32 @@ elif args.profiles:
 elif args.mock_controls:
     with tempfile.TemporaryDirectory(prefix="xonar-guard-test-") as scratch:
         control_test(Path(scratch))
+elif args.virtual_settings:
+    state = Path("/mnt/state")
+    if Path("/dev/snd").exists() or os.environ.get("LD_PRELOAD") != "/mnt/virtual.so" or not state.is_file():
+        sys.exit("Virtual settings test requires verify-hardware-settings.py --panel")
+    window = Window([])
+    try:
+        before = state.read_bytes()
+        assert before[0] == 1
+        window.click("Hardware settings…")
+        window.expect("Linux 7.0 driver default · Sharp Roll-off")
+        window.click("Reset…")
+        window.click("Use driver default")
+        assert state.read_bytes() == before
+        window.click("Apply")
+        window.expect("Applied and verified on the mixer.")
+        assert state.read_bytes() == bytes([0]) + before[1:]
+        window.click("Reset…")
+        window.click("When opened · Slow Roll-off")
+        window.click("Apply")
+        deadline = time.monotonic() + 6
+        while state.read_bytes() != before and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert state.read_bytes() == before
+        print("PASS rendered hardware editor, staged driver default, Apply and recall of the opening value")
+    finally:
+        window.close()
 elif args.live:
     live_test()
 else:

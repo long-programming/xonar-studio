@@ -65,6 +65,25 @@ Observer::Observer(bool mockMode, const QString &fixture)
     };
     m_monitor.setChildProcessModifier(endWithParent);
     m_query.setChildProcessModifier(endWithParent);
+    m_hardware.setChildProcessModifier(endWithParent);
+    connect(&m_hardware, &QProcess::stateChanged, this, &Observer::hardwareBusyChanged);
+    connect(&m_hardware, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            emit hardwareResult(m_writing, false, m_hardware.errorString());
+    });
+    connect(&m_hardware, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        auto error = QString::fromUtf8(m_hardware.readAllStandardError()).trimmed();
+        const auto data = QJsonDocument::fromJson(m_hardware.readAllStandardOutput());
+        if (code != 0 || status != QProcess::NormalExit || (!m_writing && !data.isObject())) {
+            if (error.isEmpty()) error = tr("Hardware settings request interrupted. Refresh to check the card.");
+            emit hardwareResult(m_writing, false, error);
+        } else if (m_writing) {
+            emit hardwareResult(true, true, tr("Applied and verified on the mixer."));
+        } else {
+            emit hardwareRead(data.object().toVariantMap());
+        }
+        if (m_writing) invalidate();
+    });
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(180);
     connect(&m_debounce, &QTimer::timeout, this, &Observer::collect);
@@ -102,6 +121,11 @@ Observer::~Observer() {
     m_debounce.stop();
     m_monitor.disconnect(this);
     m_query.disconnect(this);
+    m_hardware.disconnect(this);
+    if (hardwareBusy()) {
+        m_hardware.kill();
+        m_hardware.waitForFinished(1500);
+    }
     if (m_monitor.state() != QProcess::NotRunning) {
         m_monitor.kill();
         m_monitor.waitForFinished(1500);
@@ -209,4 +233,18 @@ void Observer::publish(const QVariantMap &data) {
     if (m_snapshot == data) return;
     m_snapshot = data;
     emit changed();
+}
+
+void Observer::readHardware(const QString &slot, const QString &id) {
+    if (m_mock || hardwareBusy() || slot.isEmpty() || id.isEmpty()) return;
+    m_writing = false;
+    m_hardware.start(QCoreApplication::applicationFilePath(), {"--hardware-settings", slot, id});
+}
+
+void Observer::applyHardware(const QVariantMap &request) {
+    if (m_mock || hardwareBusy()) return;
+    m_writing = true;
+    m_hardware.start(QCoreApplication::applicationFilePath(), {"--apply-hardware-setting"});
+    m_hardware.write(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact));
+    m_hardware.closeWriteChannel();
 }
