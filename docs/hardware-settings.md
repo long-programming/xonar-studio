@@ -44,6 +44,8 @@ The isolation test requires Bubblewrap, a C compiler and libasound development h
 scripts/verify-hardware-settings.py target/debug/xonar-studio
 ```
 
-The existing mock backend continues to exercise guarded output switching, headphone gain, master mute, monitoring and profiles. Physical output transitions and acoustic checks remain a separate milestone.
+On an original Essence STX running the anti-pop driver, both playback PCMs stayed closed during an idle recall test. Starting on Speaker, the tester selected **Headphones 1 → Headphones 2 → Headphones 1 → Headphones 2 → Speaker** in KDE Sound settings. On both visits to each jack, direct ALSA reads and the live panel showed **32–64 Ω** on the rear and **< 32 Ω** on the front. KDE recalled each route’s saved left and right levels. After returning to Speaker, all 25 ALSA controls, the loaded driver identity and parameters, and the saved desktop routes and volumes matched the baseline. A temporary copy of the gain preferences kept the account’s saved bands intact.
+
+The mock backend also exercises guarded output switching, master mute, monitoring and profiles. Acoustic transient measurements remain open.
 
 To check an upgrade from the read-only panel, use a private graphical test session and export a temporary `XDG_CACHE_HOME`. Run the previous package’s `verify-panel.py` with its binary in mock mode to populate the Qt cache. Using the same cache, run the candidate’s `verify-panel.py` with its binary and `--live`. The live check opens the hardware editor and reads the displayed default.
