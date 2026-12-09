@@ -70,3 +70,5 @@ Use the ALSA card ID or its current index after discovery. The original STX is i
 | [Contributor instructions](AGENTS.md) | Engineering conventions and live-system constraints |
 
 The new software uses the GNU General Public License, version 3 or later. See [COPYING](COPYING). The private preservation archive and the downloaded ASUS manuals are separate from this repository.
+
+[November 2026 research sources and verification code](research/2026-11/README.md).
